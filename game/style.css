@@ -244,6 +244,46 @@ h1 em,.flight-aside h2 em {
   border-color: var(--line);
 }
 
+#leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+}
+
+#leaderboard-table th,
+#leaderboard-table td {
+  padding: 11px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+#leaderboard-table th {
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 500;
+}
+
+#leaderboard-table :is(th, td):last-child {
+  text-align: right;
+}
+
+#leaderboard-status {
+  color: var(--muted);
+}
+
+#initials {
+  display: block;
+  width: 7rem;
+  min-height: 46px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--mint);
+  background: var(--bg);
+  color: var(--paper);
+  font: inherit;
+  text-transform: uppercase;
+}
+
 .play-icon {
   width: 0;
   height: 0;

@@ -1,5 +1,6 @@
-import { STATIONS, newRun, movement, multiplier, clamp, step } from './simulation.mjs';
+import { RULESET_VERSION, STATIONS, newRun, movement, multiplier, clamp, step } from './simulation.mjs';
 import { draw } from './render.mjs';
+import { leaderboardRequest, recordInput } from './leaderboard.mjs';
 
 const id = name => document.getElementById(name);
 const field = id('field'), ctx = field.getContext('2d', { alpha: false });
@@ -16,6 +17,7 @@ try {
 
 let run, mode = 'hangar', dialogKind = '', touchMode = false, drag = null, tapShot = false;
 let frame = 0, previous = null, accumulator = 0, effects = [], audio = null, soundOn = false;
+let ranked, launchRequest, submitting = false, boardRevision = 0;
 const desktopHelp = 'Move with WASD or arrow keys. Hold Space to fire. Press Esc to pause.';
 const touchHelp = 'Drag anywhere on the field to steer. The skiff fires automatically, even when you lift your thumb.';
 
@@ -33,6 +35,31 @@ function showRecord() {
   [...id('route').children].forEach((node, i) => node.classList.toggle('reached', i < record.furthest));
 }
 showRecord();
+
+function showLeaderboard(rows) {
+  boardRevision++;
+  id('leaderboard-rows').replaceChildren(...rows.map(({ initials, score }, i) => {
+    const row = document.createElement('tr');
+    for (const value of [i + 1, initials, pad(score, 6)]) row.insertCell().textContent = value;
+    return row;
+  }));
+  id('leaderboard-table').hidden = !rows.length;
+  id('leaderboard-status').hidden = Boolean(rows.length);
+  id('leaderboard-status').textContent = 'No ranked runs yet.';
+}
+
+async function refreshLeaderboard() {
+  const revision = ++boardRevision;
+  try {
+    const { rows } = await leaderboardRequest();
+    if (revision === boardRevision) showLeaderboard(rows);
+  } catch {
+    if (revision === boardRevision && id('leaderboard-table').hidden) {
+      id('leaderboard-status').textContent = 'Leaderboard temporarily unavailable.';
+    }
+  }
+}
+refreshLeaderboard();
 
 function tone(frequency, seconds, shape = 'triangle', end = frequency) {
   if (!soundOn || !audio || audio.state !== 'running') return;
@@ -116,7 +143,9 @@ function animate(time) {
   previous = time;
   while (accumulator + 1e-8 >= 1000/60 && !run.end) {
     const stationBefore = run.station;
-    step(run, input()); accumulator -= 1000/60;
+    const controls = input();
+    if (ranked) recordInput(ranked.changes, run.tick, controls);
+    step(run, controls); accumulator -= 1000/60;
     if (run.station !== stationBefore) { effects = []; releaseDrag(); tone(460,.25,'triangle',800); }
     for (const event of run.events) {
       if (event.kind === 'fire') tone(420,.045,'square',220);
@@ -141,9 +170,33 @@ function fly() {
   frame = requestAnimationFrame(animate);
 }
 
-function launch() {
+async function launch() {
+  const request = Symbol();
+  launchRequest = request;
+  mode = 'launching';
+  clearInput();
+  cancelAnimationFrame(frame);
+  showPanel('launch', 'Preparing ranked flight', '<p>Getting a run ID from Orbital Post.</p>',
+    [['Play practice', () => beginFlight(null)], ['Hangar', hangar]]);
+  try {
+    const ticket = await leaderboardRequest('start', { version: RULESET_VERSION });
+    if (launchRequest !== request) return;
+    beginFlight(ticket);
+  } catch (error) {
+    if (launchRequest !== request) return;
+    launchRequest = null;
+    const explanation = error.status === 409 ? 'Reload the game to start a ranked flight.' : 'You can keep playing in practice mode.';
+    showPanel('launch', 'Ranked flight unavailable', '<p>' + explanation + '</p>',
+      [['Play practice', () => beginFlight(null)], ['Try again', launch], ['Hangar', hangar]]);
+  }
+}
+
+function beginFlight(ticket) {
   cancelAnimationFrame(frame); clearInput(); closePanel();
-  run = newRun(crypto.getRandomValues(new Uint32Array(1))[0]);
+  launchRequest = null;
+  ranked = ticket ? { ...ticket, changes: [] } : null;
+  run = newRun(ticket?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
+  id('flight-mode').textContent = ranked ? 'Ranked flight' : 'Practice flight';
   effects = [];
   id('hangar').hidden = true; id('cockpit').hidden = false;
   document.body.classList.add('in-flight');
@@ -152,10 +205,12 @@ function launch() {
 
 function hangar() {
   closePanel(); cancelAnimationFrame(frame); clearInput();
-  mode = 'hangar'; run = null;
+  launchRequest = null;
+  mode = 'hangar'; run = null; ranked = null;
   document.body.classList.remove('in-flight');
   id('cockpit').hidden = true; id('hangar').hidden = false;
   showRecord(); id('launch').focus({ preventScroll: true });
+  refreshLeaderboard();
 }
 
 function stopFlight() {
@@ -188,15 +243,78 @@ function pause() {
     [['Resume', fly], ['Restart', launch], ['Hangar', hangar]]);
 }
 
+function resultsContent(score) {
+  return '<p>Final score <strong class="result-number">' + pad(score, 6) +
+    '</strong></p><p>Station ' + (run.station + 1) + ' · ' + STATIONS[run.station].name +
+    '<br>Personal best on this device · ' + pad(record.best, 6) + '</p><p id="result-status" role="status"></p>';
+}
+
+function showResults(status, retry, score = run.score) {
+  const actions = [['Fly again', launch], ['Hangar', hangar]];
+  if (retry) actions.unshift(['Retry verification', retry]);
+  showPanel('results', run.end, resultsContent(score), actions);
+  id('result-status').textContent = status;
+}
+
+async function verifyResult(flight) {
+  const terminalTick = run.tick;
+  showResults('Verifying ranked score…');
+  try {
+    const result = await leaderboardRequest('finish', {
+      runId: flight.runId, token: flight.token, terminalTick, changes: flight.changes
+    });
+    if (ranked !== flight || mode !== 'results' || dialogKind !== 'results') return;
+    if (result.status === 'qualified') showInitials(flight, result.score);
+    else showResults('Verified score. Outside the global top 10.', null, result.score);
+  } catch (error) {
+    if (ranked !== flight || mode !== 'results' || dialogKind !== 'results') return;
+    const retry = !error.status || error.status >= 500;
+    showResults(retry ? 'Ranked verification is temporarily unavailable.' : error.message,
+      retry ? () => verifyResult(flight) : null);
+  }
+}
+
+function showInitials(flight, score) {
+  const skip = () => showResults('Score saved on this device.', null, score);
+  showPanel('initials', 'You made the top 10', resultsContent(score) +
+    '<label for="initials">Enter one to three initials</label>' +
+    '<input id="initials" name="initials" maxlength="3" pattern="[A-Za-z]{1,3}" required ' +
+    'autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done">',
+    [['Post score', post], ['Skip', skip]]);
+  id('initials').focus();
+
+  async function post() {
+    const field = id('initials');
+    if (submitting || !field.reportValidity()) return;
+    submitting = true;
+    const buttons = [...id('panel-actions').children];
+    for (const button of buttons) button.disabled = true;
+    const status = id('result-status');
+    status.textContent = 'Posting score…';
+    try {
+      const result = await leaderboardRequest('submit', {
+        runId: flight.runId, token: flight.token, initials: field.value
+      });
+      showLeaderboard(result.rows);
+      showResults(result.status === 'accepted' ? 'Score posted at rank ' + result.rank + '.' :
+        'The top 10 cutoff moved before your score was posted.', null, score);
+    } catch (error) {
+      status.textContent = error.status ? error.message : 'Could not post your score. Try again.';
+      for (const button of buttons) button.disabled = false;
+    } finally {
+      submitting = false;
+    }
+  }
+}
+
 function finish() {
   mode = 'results'; clearInput();
   record.best = Math.max(record.best, run.score);
   record.furthest = Math.max(record.furthest, run.station+1); record.flights++;
   try { localStorage.setItem(storageKey,JSON.stringify(record)); } catch { /* Results still work without persistent storage. */ }
   showRecord();
-  showPanel('results',run.end,'<p>Final score <strong class="result-number">' + pad(run.score,6) +
-    '</strong></p><p>Station ' + (run.station+1) + ' · ' + STATIONS[run.station].name +
-    '<br>Personal best on this device · ' + pad(record.best,6) + '</p>', [['Fly again',launch],['Hangar',hangar]]);
+  if (ranked) verifyResult(ranked);
+  else showResults('Practice score saved on this device.');
 }
 
 id('launch').addEventListener('click', e => { setTouchMode(e.pointerType === 'touch' || touchDevice()); launch(); });
@@ -212,11 +330,16 @@ id('manual-open').addEventListener('click', () => {
 });
 panel.addEventListener('cancel', e => {
   e.preventDefault();
-  if (dialogKind === 'results') hangar();
+  if (submitting) return;
+  if (dialogKind === 'initials') id('panel-actions').lastChild.click();
+  else if (dialogKind === 'results' || dialogKind === 'launch') hangar();
   else if (mode === 'paused') fly();
   else closePanel();
 });
-id('panel-inner').addEventListener('submit', e => e.preventDefault());
+id('panel-inner').addEventListener('submit', e => {
+  e.preventDefault();
+  if (dialogKind === 'initials') id('panel-actions').firstChild.click();
+});
 
 window.addEventListener('keydown', e => {
   if (mode !== 'flying' || e.metaKey || e.ctrlKey || e.altKey) return;

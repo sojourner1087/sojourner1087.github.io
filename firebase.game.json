@@ -1,8 +1,19 @@
 {
+  "functions": {
+    "source": "functions",
+    "predeploy": "cp game/simulation.mjs functions/simulation.mjs"
+  },
+  "firestore": {
+    "rules": "firestore.shooter.rules",
+    "indexes": "firestore.shooter.indexes.json"
+  },
   "hosting": {
     "target": "space-shooter",
     "public": "game",
     "ignore": ["**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "/api/leaderboard", "function": { "functionId": "leaderboard", "region": "us-west1" } }
+    ],
     "headers": [
       {
         "source": "**",

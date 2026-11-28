@@ -35,6 +35,14 @@
       <div><span>Furthest station</span><strong id="furthest">— <small>/ 08</small></strong></div>
       <div><span>Completed runs</span><strong id="flights">000</strong></div>
     </section>
+    <section class="route-panel" aria-labelledby="leaderboard-title">
+      <div class="section-heading"><h2 id="leaderboard-title">Global top 10</h2></div>
+      <p id="leaderboard-status" role="status">Loading leaderboard…</p>
+      <table id="leaderboard-table" aria-labelledby="leaderboard-title" hidden>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Pilot</th><th scope="col">Score</th></tr></thead>
+        <tbody id="leaderboard-rows"></tbody>
+      </table>
+    </section>
     <section class="route-panel" aria-labelledby="route-title">
       <div class="section-heading"><h2 id="route-title">Flight route</h2><span>8 relay stations</span></div>
       <ol class="route" id="route"></ol>
@@ -54,7 +62,7 @@
         <div id="transition" hidden><span>Approaching station</span><strong id="incoming"></strong></div>
       </div>
     </div>
-    <aside class="flight-aside"><span class="eyebrow"><i></i> Practice flight</span><h2>Dead Letter<br><em>Orbit</em></h2><ol id="flight-route"></ol><p class="aside-help"></p></aside>
+    <aside class="flight-aside"><span class="eyebrow"><i></i> <span id="flight-mode"></span></span><h2>Dead Letter<br><em>Orbit</em></h2><ol id="flight-route"></ol><p class="aside-help"></p></aside>
   </main>
 
   <dialog id="panel" aria-labelledby="panel-title">

@@ -22,7 +22,9 @@ jobs:
         with:
           node-version: '24'
       - name: Test Dead Letter Orbit
-        run: node --test tests/simulation.test.mjs
+        run: |
+          cp game/simulation.mjs functions/simulation.mjs
+          node --test tests/*.test.mjs
       - name: Select shooter Hosting config
         run: cp firebase.game.json firebase.json
       - name: Deploy shooter to Firebase Hosting

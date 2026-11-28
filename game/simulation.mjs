@@ -1,4 +1,5 @@
 // The simulation uses logical field units. Velocities are units per 60 Hz tick.
+export const RULESET_VERSION = 1;
 export const FIELD = Object.freeze({ width: 360, height: 640, ceiling: 512, radius: 8 });
 export const STATIONS = [
   { name: 'Outbox', seconds: 24, scout: 120, speed: 110 },
