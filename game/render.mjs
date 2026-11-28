@@ -60,6 +60,7 @@ function warningLine(ctx, e) {
 }
 
 function drawNova(ctx, e) {
+  if (e.delay >= e.warning) return;
   const left = e.x - e.gap / 2, right = e.x + e.gap / 2;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, left, 640); ctx.rect(right, 0, 360 - right, 640); ctx.clip();

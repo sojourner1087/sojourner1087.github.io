@@ -195,3 +195,88 @@ test('an overlapping black hole and supernova leave a shared reachable opening',
     assert.equal(run.lives, 3);
   }
 });
+
+test('traffic near an interior position cannot suppress the finale’s second black hole', () => {
+  const run = newRun(1);
+  Object.assign(run, { station: 7, x: 80, y: 560 });
+  ticks(run, 23 * 60);
+  assert.equal(run.lives, 3);
+  const well = run.threats.find(e => e.kind === 'well');
+  const pending = run.threats.find(e => e.kind === 'nova');
+  assert(well, 'the second black hole starts its warning at 23 seconds');
+  assert.equal(well.delay, 119);
+  assert.equal(pending?.delay, 263);
+  const lane = well.x;
+  ticks(run, 120);
+  const nova = run.threats.find(e => e.kind === 'nova');
+  assert.equal(nova?.delay, 143);
+  assert(run.threats.includes(well));
+  assert.equal(well.x, lane);
+
+  const { to, wait } = run.route;
+  const lives = run.lives;
+  const duration = nova.delay + nova.life;
+  ticks(run, wait);
+  for (let i = wait; i < duration; i++) step(run, movement((to - run.x) / 4, 0, false));
+  assert(!run.threats.includes(nova));
+  assert.equal(run.lives, lives);
+});
+
+test('both late stations announce their novas on time even when a pilot hugs either wall', () => {
+  for (const station of [6, 7]) {
+    for (const direction of [-1, 1]) {
+      for (const fire of [false, true]) {
+        const run = newRun(123);
+        Object.assign(run, { station, x: direction < 0 ? 8 : 352 });
+        const pulses = [];
+        while (run.station === station && !run.end) {
+          step(run, movement(direction, 0, fire));
+          const nova = run.threats.find(e => e.kind === 'nova' && e.delay === 143);
+          if (!nova) continue;
+          pulses.push({ tick: run.wave, x: nova.x, gap: nova.gap });
+          if (station === 7) assert(run.threats.some(e => e.kind === 'well'));
+        }
+        assert.deepEqual(pulses.map(pulse => pulse.tick), STATIONS[station].novas.map(seconds => seconds * 60));
+        assert(run.lives < 3);
+        if (station === 7) {
+          const [first, second] = pulses;
+          assert(first.gap > second.gap);
+          assert(Math.abs(first.x - second.x) > (first.gap + second.gap) / 2);
+        }
+      }
+    }
+  }
+});
+
+test('a pilot can wait for each late nova warning and then follow the crossing without firing', () => {
+  for (const station of [6, 7]) {
+    for (const startX of [8, 352]) {
+      for (const startY of [520, 632]) {
+        for (const seed of [1, 42, 123, 456]) {
+          const run = newRun(seed);
+          Object.assign(run, { station, x: startX, y: startY });
+          let crossing;
+          let escaped = 0;
+          while (run.station === station && !run.end) {
+            let x = startX < 180 ? -1 : 1;
+            if (crossing) {
+              x = run.tick < crossing.moveAt ? 0 : (crossing.to - run.x) / 4;
+            }
+            step(run, movement(x, 0, false));
+            const nova = run.threats.find(e => e.kind === 'nova' && e.delay === 143);
+            if (nova) {
+              crossing = { nova, to: run.route.to, moveAt: run.tick + run.route.wait, lives: run.lives };
+            }
+            if (crossing && !run.threats.includes(crossing.nova)) {
+              assert.equal(run.lives, crossing.lives, `station ${station}, seed ${seed}`);
+              crossing = undefined;
+              escaped++;
+            }
+          }
+          assert.equal(escaped, 2);
+          assert(run.station > station || run.end === 'Mail delivered');
+        }
+      }
+    }
+  }
+});

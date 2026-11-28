@@ -13,11 +13,14 @@ export const STATIONS = [
 
 const columns = [60, 180, 300];
 const lanes = [36, 84, 132, 180, 228, 276, 324];
+const novaLanes = [60, 96, 132, 228, 264, 300];
 const environmental = new Set(['rock', 'well', 'nova']);
 const wellRadius = 36;
 const wellSpeed = 210 / 60;
 const wellTiming = { warning: 120, life: Math.ceil((FIELD.height + 2 * wellRadius) / wellSpeed) };
-const novaTiming = { warning: 144, life: 36 };
+const novaTiming = { lead: 120, warning: 144, life: 36 };
+const novaClearance = FIELD.radius + 4;
+const reactionTicks = 15;
 const rockTiming = { warning: 72, life: 320 };
 const neutral = Object.freeze({ x: 0, y: 0, fire: false });
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -33,7 +36,7 @@ export function newRun(seed) {
     seed: seed >>> 0, station: 0, tick: 0, wave: 0, interlude: 0,
     x: 180, y: 576, lives: 3, score: 0, cooldown: 0, shield: 0,
     chain: 0, lastKill: -121, scouts: 0, threats: [], shots: [], letters: [],
-    boss: null, route: null, end: '', events: []
+    boss: null, route: null, firstNovaX: null, end: '', events: []
   };
 }
 
@@ -46,21 +49,27 @@ function body(kind, x, y, vx, vy, radius, life, delay = 0, hp = 0) {
   return { kind, x, y, vx, vy, radius, life, delay, hp, age: 0 };
 }
 
-// A flight plan waits 15 ticks, moves horizontally at full speed, then holds.
+function blackHole(x) {
+  return body('well', x, -wellRadius, 0, wellSpeed, wellRadius, wellTiming.life, wellTiming.warning);
+}
+
+// A flight plan waits for any hidden warning and a reaction interval,
+// moves horizontally at full speed, then holds.
 // Check closest approach over each continuous segment, including both endpoints.
 function routeClear(route, threats, now, until = Infinity) {
   const offset = now - route.start;
-  const arrival = 15 + Math.abs(route.to - route.from) / 4;
+  const wait = route.wait ?? reactionTicks;
+  const arrival = wait + Math.abs(route.to - route.from) / 4;
   const pilotX = t => route.from + Math.sign(route.to - route.from) *
-    Math.min(Math.abs(route.to - route.from), 4 * Math.max(0, t + offset - 15));
+    Math.min(Math.abs(route.to - route.from), 4 * Math.max(0, t + offset - wait));
   for (const e of threats) {
     const begin = e.delay, end = Math.min(until - now, begin + e.life - e.age);
     if (end < begin) continue;
     if (e.kind === 'nova') {
-      if (Math.max(Math.abs(pilotX(begin) - e.x), Math.abs(pilotX(end) - e.x)) > e.gap / 2 - 12) return false;
+      if (Math.max(Math.abs(pilotX(begin) - e.x), Math.abs(pilotX(end) - e.x)) > e.gap / 2 - novaClearance) return false;
       continue;
     }
-    const times = [begin, clamp(15 - offset, begin, end), clamp(arrival - offset, begin, end), end];
+    const times = [begin, clamp(wait - offset, begin, end), clamp(arrival - offset, begin, end), end];
     for (let i = 1; i < times.length; i++) {
       const a = times[i - 1], b = times[i];
       const dx = e.x + e.vx * (a - begin) - pilotX(a);
@@ -79,9 +88,16 @@ function preservesRoute(s, candidates) {
 }
 
 function findRoute(s, traffic) {
-  const destinations = [s.x, ...lanes.toSorted((a, b) => Math.abs(a - s.x) - Math.abs(b - s.x))];
+  const nova = traffic.find(e => e.kind === 'nova');
+  const wait = reactionTicks + (nova ? Math.max(0, nova.delay - nova.warning) : 0);
+  const candidates = [...lanes];
+  if (nova) {
+    const halfWidth = nova.gap / 2 - novaClearance;
+    candidates.push(nova.x - halfWidth, nova.x, nova.x + halfWidth);
+  }
+  const destinations = [s.x, ...candidates.sort((a, b) => Math.abs(a - s.x) - Math.abs(b - s.x))];
   for (const to of destinations) {
-    const route = { from: s.x, to, y: s.y, start: s.tick };
+    const route = { from: s.x, to, y: s.y, start: s.tick, wait };
     if (!routeClear(route, traffic, s.tick)) continue;
     route.until = s.tick + Math.max(...traffic.map(e => e.delay + e.life - e.age));
     return route;
@@ -98,20 +114,85 @@ function admit(s, batch) {
   return true;
 }
 
+function reserveNova(s, lead, firstPulse, pairedWell = false) {
+  const pending = s.threats.find(e => e.kind === 'nova');
+  const traffic = s.threats.filter(e => e !== pending);
+  const finale = s.station === STATIONS.length - 1;
+  const lanesForPulse = finale && !firstPulse && s.firstNovaX !== null
+    ? novaLanes.filter(x => (x < FIELD.width / 2) !== (s.firstNovaX < FIELD.width / 2))
+    : s.station === 5 ? lanes : novaLanes;
+  const first = pending ? lanesForPulse.indexOf(pending.x) : roll(s, lanesForPulse.length);
+  const gap = finale && firstPulse ? 104 : 76;
+  const firstWell = pairedWell ? roll(s, lanes.length) : 0;
+  const wells = pairedWell ? lanes.map((_, i) => blackHole(lanes[(firstWell + i) % lanes.length])) : [];
+  const encounters = lanesForPulse.flatMap((_, i) => {
+    const x = lanesForPulse[(first + i) % lanesForPulse.length];
+    const nova = {
+      ...body('nova', x, 0, 0, 0, 0, novaTiming.life, novaTiming.warning + lead),
+      gap, warning: novaTiming.warning
+    };
+    return pairedWell ? wells.map(well => [nova, well]) : [[nova]];
+  });
+
+  // Give the scripted pair priority as soon as the black hole is announced.
+  // Recheck at the nova warning with the already visible well in traffic.
+  const options = [traffic];
+  if (pairedWell || (!lead && s.station !== 5)) {
+    options.push(
+      traffic.filter(e => e.kind !== 'bolt'),
+      traffic.filter(e => environmental.has(e.kind)),
+      traffic.filter(e => e.kind === 'well')
+    );
+  }
+  for (const remaining of options) {
+    const occupied = remaining.filter(e => environmental.has(e.kind)).length;
+    if (occupied + (pairedWell ? 2 : 1) > 2) continue;
+    for (const encounter of encounters) {
+      const threats = [...remaining, ...encounter];
+      const route = findRoute(s, threats);
+      if (!route) continue;
+      if (remaining !== traffic) {
+        // Keep lower-priority enemies and bolts that clear the selected route.
+        const survivors = traffic.filter(e => remaining.includes(e) ||
+          (!environmental.has(e.kind) && routeClear(route, [e], s.tick)));
+        route.until = Math.max(route.until, ...survivors.map(e => s.tick + e.delay + e.life - e.age));
+        s.threats = [...survivors, ...encounter];
+      } else {
+        s.threats = threats;
+      }
+      s.route = route;
+      if (finale && !lead && firstPulse) s.firstNovaX = encounter[0].x;
+      return;
+    }
+  }
+}
+
 function hazards(s, station) {
   const seconds = s.wave / 60;
-  const nova = station.novas?.includes(seconds);
   const well = station.wells?.includes(seconds);
-  const rock = station.rock && s.wave % station.rock === 0;
-  if (!(nova || well || rock)) return;
-  if (nova && s.station === 5) {
-    s.threats = [];
-    s.route = null;
+  const novaSlot = station.novas?.indexOf(seconds) ?? -1;
+  const upcomingSlot = s.station >= 6
+    ? (station.novas?.indexOf((s.wave + novaTiming.lead) / 60) ?? -1)
+    : -1;
+  if (upcomingSlot >= 0) {
+    reserveNova(s, novaTiming.lead, upcomingSlot === 0, well);
+    if (well) return;
   }
+  if (novaSlot >= 0) {
+    if (s.station === 5) {
+      s.threats = [];
+      s.route = null;
+    }
+    reserveNova(s, 0, novaSlot === 0);
+    return;
+  }
+
+  const rock = station.rock && s.wave % station.rock === 0;
+  if (!(well || rock)) return;
   const active = s.threats.filter(e => environmental.has(e.kind));
   if (active.length >= 2) return;
   // Reserve future simultaneous warning/active slots before admitting a rock.
-  if (rock && !(nova || well)) {
+  if (rock && !well) {
     const warnings = [
       ...(station.wells || []).map(t => [60 * t, 60 * t + wellTiming.warning + wellTiming.life]),
       ...(station.novas || []).map(t => [60 * t, 60 * t + novaTiming.warning + novaTiming.life]),
@@ -124,10 +205,8 @@ function hazards(s, station) {
   for (let i = 0; i < lanes.length; i++) {
     const x = lanes[(first + i) % lanes.length];
     let candidate;
-    if (nova) {
-      candidate = { ...body('nova', x, 0, 0, 0, 0, novaTiming.life, novaTiming.warning), gap: 76 };
-    } else if (well) {
-      candidate = body('well', x, -wellRadius, 0, wellSpeed, wellRadius, wellTiming.life, wellTiming.warning);
+    if (well) {
+      candidate = blackHole(x);
     } else {
       const vx = (x < 180 ? 1 : -1) * 0.18;
       candidate = body('rock', x, -16, vx, Math.sqrt((128 / 60) ** 2 - vx ** 2),
@@ -306,6 +385,6 @@ export function step(s, input = neutral) {
     if (s.station === STATIONS.length - 1) { s.end = 'Mail delivered'; return; }
     s.station++;
     Object.assign(s, { wave: 0, interlude: 120, scouts: 0, chain: 0, x: 180, y: 576,
-      shield: 0, cooldown: 0, threats: [], shots: [], letters: [], boss: null, route: null });
+      shield: 0, cooldown: 0, threats: [], shots: [], letters: [], boss: null, route: null, firstNovaX: null });
   }
 }
