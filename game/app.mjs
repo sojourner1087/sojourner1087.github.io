@@ -1,9 +1,19 @@
 import { RULESET_VERSION, STATIONS, newRun, movement, multiplier, clamp, step } from './simulation.mjs';
-import { draw } from './render.mjs';
+import { createRenderer } from './render.mjs';
+import { playEvent, soundOn, soundscape, toggleSound, tone } from './audio.mjs';
 import { leaderboardRequest, recordInput } from './leaderboard.mjs';
 
 const id = name => document.getElementById(name);
-const field = id('field'), ctx = field.getContext('2d', { alpha: false });
+const field = id('field'), stage = id('stage');
+const images = ['horizon','relays-a','relays-b'].map(name => {
+  const img = new Image();
+  img.src = 'art/' + name + '.webp';
+  return img;
+});
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const draw = createRenderer({background:id('space'), models:id('models'), field, images, reduced});
+const pointer = {x:0, y:0};
+const offline = location.protocol === 'file:';
 const panel = id('panel'), keys = new Set();
 const held = new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD','KeyW','KeyS','Space']);
 const pad = (value, length) => String(value).padStart(length, '0');
@@ -16,14 +26,18 @@ try {
 } catch { /* Storage is optional in private browsing. */ }
 
 let run, mode = 'hangar', dialogKind = '', touchMode = false, drag = null, tapShot = false;
-let frame = 0, previous = null, accumulator = 0, effects = [], audio = null, soundOn = false;
+let frame = 0, previous = null, accumulator = 0, effects = [], passed = new WeakSet();
 let ranked, launchRequest, submitting = false, boardRevision = 0;
 const desktopHelp = 'Move with WASD or arrow keys. Hold Space to fire. Press Esc to pause.';
 const touchHelp = 'Drag anywhere on the field to steer. The skiff fires automatically, even when you lift your thumb.';
 
-for (const station of STATIONS) {
+for (const [i, station] of STATIONS.entries()) {
   const node = document.createElement('li');
   const marker = document.createElement('span'); marker.className = 'node';
+  const atlas = i > 0 && i < 5 ? 'a' : 'b';
+  const quadrant = i === 0 ? 0 : (i-1)%4;
+  marker.style.backgroundImage = 'url(art/relays-' + atlas + '.webp)';
+  marker.style.backgroundPosition = (quadrant%2 ? '99%' : '1%') + ' ' + (quadrant>1 ? '99%' : '1%');
   node.append(marker, station.name); id('route').append(node);
   const label = document.createElement('li'); label.textContent = station.name; id('flight-route').append(label);
 }
@@ -49,6 +63,10 @@ function showLeaderboard(rows) {
 }
 
 async function refreshLeaderboard() {
+  if (offline) {
+    id('leaderboard-status').textContent = 'Ranked flights are available on the hosted game.';
+    return;
+  }
   const revision = ++boardRevision;
   try {
     const { rows } = await leaderboardRequest();
@@ -61,39 +79,30 @@ async function refreshLeaderboard() {
 }
 refreshLeaderboard();
 
-function tone(frequency, seconds, shape = 'triangle', end = frequency) {
-  if (!soundOn || !audio || audio.state !== 'running') return;
-  const oscillator = audio.createOscillator(), gain = audio.createGain();
-  const now = audio.currentTime;
-  oscillator.type = shape; oscillator.frequency.setValueAtTime(frequency, now);
-  oscillator.frequency.exponentialRampToValueAtTime(end, now + seconds);
-  gain.gain.setValueAtTime(.045, now); gain.gain.exponentialRampToValueAtTime(.001, now + seconds);
-  oscillator.connect(gain); gain.connect(audio.destination);
-  oscillator.start(now); oscillator.stop(now + seconds);
-}
-
-id('sound').addEventListener('click', async () => {
-  if (!soundOn) {
-    try {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      audio ??= new Audio();
-      await audio.resume();
-    } catch { id('sound-label').textContent = 'Audio unavailable'; return; }
-  }
-  soundOn = !soundOn;
-  id('sound-label').textContent = soundOn ? 'Sound on' : 'Sound off';
-  id('sound').setAttribute('aria-pressed', String(soundOn));
-  if (soundOn) tone(440, .12, 'triangle', 660);
+async function switchAudio() {
+  await toggleSound(id('sound'), id('sound-label'));
   if (mode === 'flying') field.focus({ preventScroll: true });
-});
-
-function resizeField() {
-  const dpr = Math.min(devicePixelRatio || 1, 3), box = field.getBoundingClientRect();
-  if (!box.width) return;
-  field.width = Math.round(box.width * dpr); field.height = Math.round(box.height * dpr);
-  if (run) draw(ctx, run, effects);
 }
-new ResizeObserver(resizeField).observe(field);
+id('sound').addEventListener('click', switchAudio);
+
+window.addEventListener('pointermove', e => {
+  if (mode !== 'hangar' || e.pointerType !== 'mouse') return;
+  pointer.x = e.clientX / window.innerWidth * 2 - 1;
+  pointer.y = e.clientY / window.innerHeight * 2 - 1;
+});
+let lastDock = -Infinity;
+function dock(time) {
+  if (mode !== 'hangar') return;
+  if (time - lastDock >= (reduced.matches ? 250 : 30)) {
+    draw(time, null, [], pointer);
+    lastDock = time;
+  }
+  frame = requestAnimationFrame(dock);
+}
+frame = requestAnimationFrame(dock);
+new ResizeObserver(() => {
+  if (run && mode !== 'flying') draw(performance.now(),run,effects);
+}).observe(field);
 
 function releaseDrag() {
   if (drag && field.hasPointerCapture(drag.id)) field.releasePointerCapture(drag.id);
@@ -110,21 +119,34 @@ function setTouchMode(enabled) {
   document.querySelector('.aside-help').textContent = enabled ? touchHelp : desktopHelp;
 }
 
+const hud = {};
 function updateHud() {
+  if (hud.run !== run) {
+    for (const key of Object.keys(hud)) delete hud[key];
+    hud.run = run;
+  }
   const station = STATIONS[run.station];
-  id('score').textContent = pad(run.score, 6);
-  id('combo').textContent = '×' + multiplier(run.chain);
+  const combo = multiplier(run.chain);
+  const time = Math.ceil(station.seconds - run.wave/60);
+  if (hud.score !== run.score) id('score').textContent = pad(run.score, 6);
+  if (hud.combo !== combo) id('combo').textContent = '×' + combo;
+  if (hud.lives !== run.lives) {
+    id('lives').setAttribute('aria-label', run.lives + ' lives');
+    [...id('lives').children].forEach((icon,i) => { icon.style.opacity = i<run.lives ? '1' : '.2'; });
+  }
   id('combo-bar').style.transform = 'scaleX(' + (run.chain ? Math.max(0, 1-(run.tick-run.lastKill)/120) : 0) + ')';
-  id('lives').textContent = run.lives;
-  id('station-label').textContent = pad(run.station + 1, 2) + ' / ' + station.name;
-  const time = Math.ceil(station.seconds-run.wave/60);
-  id('timer').textContent = Math.floor(time/60) + ':' + pad(time%60,2);
-  id('transition').hidden = !run.interlude;
-  id('incoming').textContent = station.name;
-  [...id('flight-route').children].forEach((item, i) => {
-    if (i === run.station) item.setAttribute('aria-current','step');
-    else item.removeAttribute('aria-current');
-  });
+  id('progress').style.transform = 'scaleX(' + run.wave/(station.seconds*60) + ')';
+  if (hud.time !== time) id('timer').textContent = Math.floor(time/60) + ':' + pad(time%60,2);
+  if (hud.interlude !== Boolean(run.interlude)) id('transition').hidden = !run.interlude;
+  if (hud.station !== run.station) {
+    id('station-label').textContent = pad(run.station + 1, 2) + ' / ' + station.name + (ranked ? '' : ' · Practice');
+    id('incoming').textContent = station.name;
+    [...id('flight-route').children].forEach((item, i) => {
+      if (i === run.station) item.setAttribute('aria-current','step');
+      else item.removeAttribute('aria-current');
+    });
+  }
+  Object.assign(hud, {score:run.score, combo, time, lives:run.lives, station:run.station, interlude:Boolean(run.interlude)});
 }
 
 function input() {
@@ -143,22 +165,34 @@ function animate(time) {
   previous = time;
   while (accumulator + 1e-8 >= 1000/60 && !run.end) {
     const stationBefore = run.station;
+    const bossHealth = run.boss?.hp;
     const controls = input();
     if (ranked) recordInput(ranked.changes, run.tick, controls);
     step(run, controls); accumulator -= 1000/60;
     if (run.station !== stationBefore) { effects = []; releaseDrag(); tone(460,.25,'triangle',800); }
+    soundscape(run);
     for (const event of run.events) {
-      if (event.kind === 'fire') tone(420,.045,'square',220);
-      else {
-        effects.push({ ...event, tick: run.tick });
-        if (event.kind === 'letter') tone(620,.16,'triangle',960);
-        else if (event.kind === 'rock-hit') tone(380,.055,'triangle',190);
-        else tone(event.kind === 'hit' ? 170 : 240,.12,'sawtooth',55);
+      const kind = event.kind === 'burst' && bossHealth && run.station !== stationBefore ? 'engine' : event.kind;
+      const feedback = {x:run.x, y:run.y, ...event, kind, tick:run.tick};
+      effects.push(feedback);
+      playEvent(feedback);
+    }
+    if (bossHealth && run.boss && run.boss.hp < bossHealth) {
+      effects.push({x:run.boss.x, y:run.boss.y+14, kind:'rock-hit', tick:run.tick});
+    }
+    for (const e of run.threats) {
+      if (e.kind !== 'bolt' || e.delay || run.shield || passed.has(e)) continue;
+      const dx = e.x-run.x, dy = e.y-run.y;
+      if (dx*dx+dy*dy < 19*19 && dx*e.vx+dy*e.vy > 0) {
+        passed.add(e);
+        const skim = {kind:'skim',x:e.x,y:e.y,tick:run.tick};
+        effects.push(skim);
+        playEvent(skim);
       }
     }
   }
-  effects = effects.filter(p => run.tick - p.tick < 25);
-  updateHud(); draw(ctx,run,effects);
+  effects = effects.filter(p => run.tick - p.tick < 56);
+  draw(time,run,effects); updateHud();
   if (run.end) { finish(); return; }
   frame = requestAnimationFrame(animate);
 }
@@ -171,6 +205,7 @@ function fly() {
 }
 
 async function launch() {
+  if (offline) { beginFlight(null); return; }
   const request = Symbol();
   launchRequest = request;
   mode = 'launching';
@@ -185,6 +220,11 @@ async function launch() {
   } catch (error) {
     if (launchRequest !== request) return;
     launchRequest = null;
+    if (['localhost','127.0.0.1','[::1]'].includes(location.hostname) &&
+        (error instanceof SyntaxError || error.status === 404 || error.status === 501)) {
+      beginFlight(null);
+      return;
+    }
     const explanation = error.status === 409 ? 'Reload the game to start a ranked flight.' : 'You can keep playing in practice mode.';
     showPanel('launch', 'Ranked flight unavailable', '<p>' + explanation + '</p>',
       [['Play practice', () => beginFlight(null)], ['Try again', launch], ['Hangar', hangar]]);
@@ -198,9 +238,11 @@ function beginFlight(ticket) {
   run = newRun(ticket?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
   id('flight-mode').textContent = ranked ? 'Ranked flight' : 'Practice flight';
   effects = [];
+  passed = new WeakSet();
+  id('field-box').append(stage);
   id('hangar').hidden = true; id('cockpit').hidden = false;
   document.body.classList.add('in-flight');
-  resizeField(); updateHud(); fly();
+  updateHud(); fly();
 }
 
 function hangar() {
@@ -208,7 +250,10 @@ function hangar() {
   launchRequest = null;
   mode = 'hangar'; run = null; ranked = null;
   document.body.classList.remove('in-flight');
+  id('hangar').prepend(stage);
   id('cockpit').hidden = true; id('hangar').hidden = false;
+  lastDock = -Infinity;
+  frame = requestAnimationFrame(dock);
   showRecord(); id('launch').focus({ preventScroll: true });
   refreshLeaderboard();
 }
@@ -224,6 +269,9 @@ function closePanel() {
 
 function showPanel(kind, title, content, actions) {
   dialogKind = kind;
+  id('board').hidden = kind !== 'scores';
+  id('route').hidden = kind !== 'route';
+  panel.scrollTop = 0;
   id('panel-title').textContent = title;
   id('panel-body').innerHTML = content;
   id('panel-actions').replaceChildren();
@@ -239,8 +287,15 @@ function showPanel(kind, title, content, actions) {
 function pause() {
   if (mode !== 'flying') return;
   stopFlight();
-  showPanel('pause','Flight paused','<p>' + STATIONS[run.station].name + ' · Station ' + (run.station+1) + ' of 8</p>',
-    [['Resume', fly], ['Restart', launch], ['Hangar', hangar]]);
+  pausePanel();
+}
+
+function pausePanel() {
+  showPanel('pause','Flight paused','<p>' + STATIONS[run.station].name + ' · Station ' + (run.station+1) +
+    ' of 8</p><p>' + (touchMode ? touchHelp : desktopHelp) + '</p>',
+    [['Resume', fly], ['Restart', ranked ? launch : () => beginFlight(null)],
+     [soundOn ? 'Mute' : 'Sound on', async () => { await switchAudio(); if (dialogKind === 'pause') pausePanel(); }],
+     ['Hangar', hangar]]);
 }
 
 function resultsContent(score) {
@@ -319,14 +374,23 @@ function finish() {
 
 id('launch').addEventListener('click', e => { setTouchMode(e.pointerType === 'touch' || touchDevice()); launch(); });
 id('pause').addEventListener('click',pause);
+id('scores-open').addEventListener('click', () => {
+  showPanel('scores','Global top 10','',[['Back to hangar', closePanel]]);
+  refreshLeaderboard();
+});
+id('route-open').addEventListener('click', () => {
+  showPanel('route','Flight route','',[['Back to hangar', closePanel]]);
+});
 id('manual-open').addEventListener('click', () => {
   const duringFlight = mode === 'flying';
   if (duringFlight) stopFlight();
   showPanel('manual','Flight manual','<p><strong>Flight controls</strong><br>' + desktopHelp + ' ' + touchHelp +
-    '</p><p><strong>Make the delivery</strong><br>Stay in the bottom flight band. Shoot drones, catch falling letters for 250 points, and chain kills within two seconds to build your multiplier.</p>' +
+    '</p><p><strong>Make the delivery</strong><br>Your skiff flies in the bottom fifth of the field. Shoot drones, catch falling letters for 250 points, and chain kills within two seconds to build your multiplier.</p>' +
     '<p>Steer clear of black holes as they drift down the marked lane. Clip an asteroid from the side to nudge it off course.</p>' +
     '<p>Three lives cover eight stations. Break the Sorting Engine’s seal at station 5. During a supernova, fly between the marked brackets.</p>' +
-    '<p>Practice scores are saved on this device.</p>',[[duringFlight ? 'Resume flight' : 'Back to hangar', duringFlight ? fly : closePanel]]);
+    '<p>Practice scores are saved on this device. Ranked flights compete for the global top 10.</p>',
+    duringFlight ? [['Resume flight', fly]] : [['Back to hangar', closePanel],
+      ['Practice', () => { setTouchMode(touchDevice()); beginFlight(null); }]]);
 });
 panel.addEventListener('cancel', e => {
   e.preventDefault();

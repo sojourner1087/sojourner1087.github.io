@@ -3,73 +3,108 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1018">
-  <meta name="description" content="Fly the last postal skiff through eight relay stations in a portrait arcade space shooter.">
-  <title>Dead Letter Orbit · Orbital Post</title>
+  <meta name="theme-color" content="#060d1b">
+  <meta name="description" content="Pilot the last postal skiff through eight relay stations in Dead Letter Orbit, a deep space arcade shooter.">
+  <title>Dead Letter Orbit — Deep Space</title>
+  <link rel="preload" as="image" href="art/horizon.webp">
+  <link rel="preload" as="font" href="vendor/orbitron.ttf" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="crest" viewBox="0 0 48 26">
+      <path d="M14 4h33L32 14zm-1 3 19 11 13-10-4 15H9zM1 5h10l-1 3H1zm3 6h5l-1 3H4z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C8 3 4 4 2 4.5v15c3-1 6-1 10 1 4-2 7-2 10-1v-15C18 4 16 3 12 6v14"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5z"/></symbol>
+    <symbol id="muted" viewBox="0 0 24 24"><path d="m16 9 6 6m0-6-6 6"/></symbol>
+    <symbol id="playing" viewBox="0 0 24 24"><path d="M15 8q4 4 0 8m4-11q6 7 0 14"/></symbol>
+    <symbol id="trophy" viewBox="0 0 24 24"><path d="M6 3h12v5c0 10-12 10-12 0zM6 5H2q0 7 6 7m10-7h4q0 7-6 7m-4 4v5m-5 0h10"/></symbol>
+    <symbol id="map" viewBox="0 0 24 24"><circle cx="5" cy="18" r="3"/><circle cx="19" cy="6" r="3"/><path d="M8 18h10a3 3 0 0 0 0-6H6a3 3 0 0 1 0-6h10"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></symbol>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M5 22V3q4-2 8 0t7 0v11q-3 2-7 0t-8 0"/></symbol>
+    <symbol id="ship" viewBox="0 0 24 24"><path d="M12 1 22 21l-10-4-10 4zM12 17v-6"/></symbol>
+  </svg>
+  <canvas id="space" aria-hidden="true"></canvas>
   <header class="mast">
-    <div class="brand"><span class="insignia" aria-hidden="true"><i></i></span><span>ORBITAL POST</span></div>
+    <div class="brand"><svg aria-hidden="true" viewBox="0 0 48 26"><use href="#crest"/></svg>Orbital Post</div>
     <nav aria-label="Game settings">
-      <button id="manual-open" class="tool"><span class="book-icon" aria-hidden="true"></span> Flight manual</button>
-      <button id="sound" class="tool" aria-pressed="false"><span class="sound-bars" aria-hidden="true"></span><span id="sound-label">Sound off</span></button>
+      <button id="manual-open" class="tool" aria-label="Flight manual"><svg aria-hidden="true"><use href="#book"/></svg><span>Flight manual</span></button>
+      <button id="sound" class="tool" aria-label="Sound" aria-pressed="false"><svg aria-hidden="true"><use href="#speaker"/><use class="off" href="#muted"/><use class="on" href="#playing"/></svg><span id="sound-label">Sound off</span></button>
     </nav>
   </header>
-
-  <main id="hangar" class="hangar">
-    <section class="cover" aria-labelledby="title">
-      <div class="cover-art"></div>
-      <div class="cover-copy">
-        <div class="eyebrow"><i></i> Night mail service</div>
-        <h1 id="title">Dead Letter<br><em>Orbit</em></h1>
-        <p>Pilot the last postal skiff. Break through rogue sorting drones and deliver the mail before dawn.</p>
-        <button id="launch" class="primary"><span class="play-icon" aria-hidden="true"></span> Launch run</button>
+  <main id="hangar" aria-labelledby="title">
+    <div id="stage">
+      <canvas id="models" aria-hidden="true"></canvas>
+      <canvas id="field" tabindex="-1" aria-label="Flight field. Move with arrows or WASD and fire with Space. On touchscreens drag to steer."></canvas>
+    </div>
+    <section class="cover">
+      <h1 id="title" aria-label="Dead Letter Orbit — Deep Space">
+        <svg aria-hidden="true" viewBox="0 0 560 274">
+          <defs>
+            <linearGradient id="frost" x1="0" y1="0" x2="0" y2="1">
+              <stop stop-color="#fff"/><stop offset=".65" stop-color="#f4f9ff"/><stop offset="1" stop-color="#b4cbe3"/>
+            </linearGradient>
+          </defs>
+          <g transform="translate(40 0) skewX(-10)" fill="url(#frost)" font-weight="900" letter-spacing="-2">
+            <text x="0" y="58" font-size="66" textLength="510" lengthAdjust="spacingAndGlyphs">DEAD LETTER</text>
+            <text x="-4" y="204" font-size="164" textLength="523" lengthAdjust="spacingAndGlyphs" letter-spacing="-6">ORBIT</text>
+          </g>
+          <g fill="#ffa054">
+            <path d="M3 246h91l-3 4H2zm423 0h94l-1 4h-94z"/>
+            <text x="119" y="261" font-size="30" textLength="291" lengthAdjust="spacingAndGlyphs" font-weight="800" letter-spacing="9">DEEP SPACE</text>
+          </g>
+        </svg>
+      </h1>
+      <div class="launch-actions">
+        <button id="launch" class="primary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 2 22 12 5 22Z" fill="currentColor" stroke="none"/></svg>Launch run</button>
+        <button id="scores-open" class="secondary"><svg aria-hidden="true"><use href="#trophy"/></svg>Top 10</button>
       </div>
-      <div class="edge" aria-hidden="true"></div>
     </section>
-
-    <section class="log" aria-label="Flight record on this device">
-      <div><span>Personal best</span><strong id="best">000000</strong></div>
-      <div><span>Furthest station</span><strong id="furthest">— <small>/ 08</small></strong></div>
-      <div><span>Completed runs</span><strong id="flights">000</strong></div>
-    </section>
-    <section class="route-panel" aria-labelledby="leaderboard-title">
-      <div class="section-heading"><h2 id="leaderboard-title">Global top 10</h2></div>
-      <p id="leaderboard-status" role="status">Loading leaderboard…</p>
-      <table id="leaderboard-table" aria-labelledby="leaderboard-title" hidden>
-        <thead><tr><th scope="col">Rank</th><th scope="col">Pilot</th><th scope="col">Score</th></tr></thead>
-        <tbody id="leaderboard-rows"></tbody>
-      </table>
-    </section>
-    <section class="route-panel" aria-labelledby="route-title">
-      <div class="section-heading"><h2 id="route-title">Flight route</h2><span>8 relay stations</span></div>
-      <ol class="route" id="route"></ol>
-    </section>
+    <footer>
+      <section class="log" aria-label="Flight record on this device">
+        <div><svg aria-hidden="true"><use href="#star"/></svg><span>Personal best</span><strong id="best">000000</strong></div>
+        <div><svg aria-hidden="true"><use href="#flag"/></svg><span>Furthest station</span><strong id="furthest">— <small>/ 08</small></strong></div>
+        <div><svg aria-hidden="true"><use href="#ship"/></svg><span>Flights</span><strong id="flights">000</strong></div>
+      </section>
+      <button id="route-open" class="tool"><svg aria-hidden="true"><use href="#map"/></svg>Flight route <span aria-hidden="true">→</span></button>
+    </footer>
   </main>
 
   <main id="cockpit" hidden aria-label="Game in progress">
+    <aside class="guidance">
+      <span id="flight-mode"></span>
+      <p class="aside-help"></p>
+    </aside>
     <div class="instrument">
       <div class="hud">
         <div><span>Score</span><b id="score">000000</b></div>
         <div><span>Combo</span><b id="combo">×1</b><i id="combo-bar"></i></div>
-        <div><span>Lives</span><b id="lives">3</b></div>
-        <button id="pause" class="tool" aria-label="Pause flight">Ⅱ</button>
+        <div><span>Lives</span><b id="lives"><svg><use href="#ship"/></svg><svg><use href="#ship"/></svg><svg><use href="#ship"/></svg></b></div>
+        <button id="pause" class="tool" aria-label="Pause flight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M16 4v16" stroke-width="4"/></svg></button>
       </div>
-      <div id="field-box"><canvas id="field" width="360" height="640" tabindex="-1" aria-label="Flight field. Move with arrows or WASD and fire with Space. On touchscreens drag to steer."></canvas>
-        <div class="field-status"><span id="station-label"></span><span id="timer"></span></div>
+      <div class="field-status"><span id="station-label"></span><span id="timer"></span><i id="progress"></i></div>
+      <div id="field-box">
         <div id="transition" hidden><span>Approaching station</span><strong id="incoming"></strong></div>
       </div>
     </div>
-    <aside class="flight-aside"><span class="eyebrow"><i></i> <span id="flight-mode"></span></span><h2>Dead Letter<br><em>Orbit</em></h2><ol id="flight-route"></ol><p class="aside-help"></p></aside>
+    <aside class="flight-aside"><span>Flight route</span><ol id="flight-route"></ol></aside>
   </main>
 
   <dialog id="panel" aria-labelledby="panel-title">
     <form method="dialog" id="panel-inner">
-      <div class="eyebrow"><i></i> Orbital Post</div>
+      <div class="eyebrow"><svg viewBox="0 0 48 26" aria-hidden="true"><use href="#crest"/></svg>Orbital Post</div>
       <h2 id="panel-title"></h2>
       <div id="panel-body"></div>
+      <section id="board" hidden>
+        <p id="leaderboard-status" role="status">Loading leaderboard…</p>
+        <table id="leaderboard-table" aria-label="Global top 10" hidden>
+          <thead><tr><th scope="col">Rank</th><th scope="col">Pilot</th><th scope="col">Score</th></tr></thead>
+          <tbody id="leaderboard-rows"></tbody>
+        </table>
+      </section>
+      <ol id="route" hidden></ol>
       <div id="panel-actions"></div>
     </form>
   </dialog>
