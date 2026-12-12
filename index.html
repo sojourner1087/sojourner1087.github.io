@@ -7,126 +7,225 @@
   <meta name="description" content="An interactive, locally computed vortex flow field. Add and remove vortices and watch the currents change.">
   <title>Vortex Field — an interactive flow study</title>
   <style>
-    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e7f2f4; background: #07111d; }
+    :root {
+      color-scheme: dark;
+      font: 14px system-ui, -apple-system, sans-serif;
+      color: #f0f8ff;
+      background: #020812;
+      --accent: #76f6df;
+      --reverse: #79aaff;
+      --line: #d6f6ff26;
+    }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
-    body { background: #07111d; }
-    canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
     [hidden] { display: none !important; }
+    canvas, .interface { position: fixed; inset: 0; width: 100%; height: 100%; }
     #flow { touch-action: manipulation; cursor: crosshair; }
     #flow[data-over-center="true"] { cursor: pointer; }
-    #flow:focus-visible { outline: 2px solid #9ef4ec; outline-offset: -4px; }
-    #markers { pointer-events: none; }
-    .interface { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: max(24px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); }
-    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
-    .identity, .controls, .panel { pointer-events: auto; }
-    .identity { text-shadow: 0 2px 20px #07111d; }
-    .kicker { margin: 0 0 8px; color: #78d8d5; font-size: 10px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
-    h1 { margin: 0; font-size: clamp(23px, 3.4vw, 34px); font-weight: 500; letter-spacing: -.045em; line-height: 1; }
-    .subtitle { margin: 9px 0 0; color: #a7bdc9; font-size: 12px; }
-    .controls { display: flex; gap: 8px; }
-    button { color: #d8ebed; border: 1px solid #496474; background: rgba(9, 23, 35, .88); font: inherit; font-size: 12px; border-radius: 7px; padding: 10px 14px; cursor: pointer; }
-    button:hover { background: #1b3544; border-color: #8bbcc5; }
-    button:focus-visible { outline: 2px solid #9ef4ec; outline-offset: 3px; }
-    .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; }
-    .panel { width: 380px; max-width: 100%; padding: 17px 19px; border: 1px solid rgba(146, 184, 198, .24); border-radius: 10px; background: rgba(8, 22, 33, .88); box-shadow: 0 12px 40px #0003; backdrop-filter: blur(12px); }
-    .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .panel-title { margin: 0; color: #b7cbd2; font-size: 11px; line-height: 1.8; }
-    .live { margin-inline-start: 8px; }
-    #count { color: #e7f2f4; font-variant-numeric: tabular-nums; }
-    #count[data-full="true"] { color: #ffd1a6; }
-    #toggle-panel { font-size: 11px; padding: 9px 10px; flex-shrink: 0; }
-    #panel-body { margin-top: 12px; max-height: min(310px, 38vh); overflow-y: auto; padding: 4px; }
-    .feedback { margin: 10px 0 0; color: #b9d7dc; font-size: 11px; line-height: 1.4; }
-    .feedback:empty { display: none; }
-    .quick-help { margin: 8px 0 0; color: #b7cbd2; font-size: 12px; line-height: 1.5; }
-    .keyboard-help, .touch-help { display: none; }
+    #flow:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+    #markers, .interface { pointer-events: none; }
+    .interface {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(24px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right))
+        max(24px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+      transition: opacity .5s;
+    }
+    body[data-idle="true"] .interface { opacity: 0; }
+    body[data-idle="true"] #flow { cursor: none; }
+    body[data-idle="false"] [data-field-overlay] { pointer-events: auto; }
+    header, footer, .identity, .controls, .settings, .directions, .row, .stats {
+      display: flex; align-items: center; gap: 8px;
+    }
+    header, footer, .row { justify-content: space-between; }
+    footer { align-items: flex-end; }
+    .identity, .stats { text-shadow: 0 1px 8px #010510, 0 1px 18px #010510; }
+    h1 { font-size: 23px; font-weight: 550; letter-spacing: -.05em; margin: 0; }
+    .mark {
+      width: 32px; height: 32px; display: grid; place-items: center; margin-right: 3px;
+      border: 1.5px solid var(--accent); border-left-color: transparent; border-radius: 50%;
+      transform: rotate(-35deg); filter: drop-shadow(0 0 5px #ffffff42);
+    }
+    .mark::before, .mark::after {
+      content: ""; grid-area: 1/1; width: 20px; height: 20px; border-radius: 50%;
+      border: 1.5px solid var(--accent); border-right-color: transparent;
+    }
+    .mark::after { width: 9px; height: 9px; border-color: var(--accent) transparent var(--accent) var(--accent); transform: rotate(180deg); }
+    .glass, dialog {
+      background: rgba(6,14,26,.79); border: 1px solid var(--line); border-radius: 18px;
+      box-shadow: inset 0 1px #ffffff08, 0 8px 30px #0003;
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    button, select {
+      cursor: pointer; background: transparent; color: inherit; border: 0; border-radius: 12px;
+      min-height: 40px; padding: 0 13px; font: 500 13px system-ui, sans-serif;
+    }
+    button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; }
+    button:hover, .picker:hover { background: #ffffff13; }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); }
+    button[aria-pressed="true"] { background: #ffffff14; color: var(--accent); }
+    #counterclockwise[aria-pressed="true"] { color: var(--reverse); }
+    .controls, .settings, .directions { padding: 4px; gap: 2px; }
+    .controls button { min-width: 40px; }
+    .symbol { font: 19px/1 system-ui, sans-serif; }
+    .pause-symbol { width: 10px; height: 13px; border-inline: 3px solid currentColor; }
+    #pause[aria-pressed="true"] .pause-symbol {
+      border: solid transparent; border-width: 7px 0 7px 11px; border-left-color: currentColor;
+    }
+    .expand { width: 15px; height: 15px; border: 2px solid; clip-path: polygon(0 0,35% 0,35% 35%,65% 35%,65% 0,100% 0,100% 35%,65% 35%,65% 65%,100% 65%,100% 100%,65% 100%,65% 65%,35% 65%,35% 100%,0 100%,0 65%,35% 65%,35% 35%,0 35%); }
+    .panel { max-width: 100%; }
+    .picker { position: relative; display: block; min-width: 100px; border-radius: 12px; }
+    .picker span { position: absolute; left: 11px; top: 4px; pointer-events: none;
+      color: #afc2d3; font-size: 10px; letter-spacing: .06em; }
+    .picker::after { content: ""; position: absolute; right: 11px; top: 45%; width: 5px; height: 5px;
+      transform: rotate(45deg); border: solid #c4d4e2; border-width: 0 1px 1px 0; pointer-events: none; }
+    select { appearance: none; padding: 14px 26px 0 11px; min-height: 44px; width: 100%; }
+    option { background: #07111d; color: #fff; }
+    .picker + .picker { min-width: 158px; margin-inline: 4px; }
+    .swatch { display: inline-block; margin-left: 5px; width: 36px; height: 5px; border-radius: 4px;
+      background: linear-gradient(90deg,var(--reverse),var(--accent)); }
+    #toggle-panel { background: #ffffff0e; }
+    #toggle-panel:hover { background: #ffffff20; }
+    .directions { display: none; margin-top: 6px; }
+    .directions button { flex: 1; }
+    .quick-help, .feedback { font-size: 12px; line-height: 1.4; color: #d4e2ed; margin: 0 0 9px 6px; text-shadow: 0 1px 4px #000, 0 1px 10px #000; }
+    .feedback { max-width: min(360px, 88vw); }
+    .feedback:empty, .feedback:not(:empty) + .quick-help, .touch-help, .keyboard-help { display: none; }
+    .feedback[data-warning="true"] { color: #ffd1a6; }
     #flow:focus-visible ~ .interface .quick-help span { display: none; }
     #flow:focus-visible ~ .interface .quick-help .keyboard-help { display: inline; }
-    .feedback[data-warning="true"] { color: #ffd1a6; }
-    kbd { font: inherit; color: #d9e6e8; }
-    .live { display: inline-flex; align-items: center; gap: 6px; color: #83d8ca; letter-spacing: .08em; }
-    .live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    .instructions { margin: 0; color: #d9e6e8; font-size: 12px; line-height: 1.8; }
-    .instructions span { color: #8fa8b2; }
-    .directions { display: flex; gap: 7px; margin-top: 13px; }
-    .directions button { flex: 1; padding: 8px 9px; font-size: 11px; }
-    .panel:has(#panel-body[hidden]) .directions { display: none; }
-    .directions button[aria-pressed="true"] { color: #8ee6df; background: #183438; border-color: #598f8f; }
-    #counterclockwise[aria-pressed="true"] { color: #f3b898; background: #342a29; border-color: #a07c6b; }
+    .stats { color: #cee1ea; font-size: 12px; padding: 9px; font-variant-numeric: tabular-nums; }
+    #state-label { color: var(--accent); }
+    #count[data-full="true"] { color: #ffd1a6; }
+    dialog { width: min(360px, 94vw); max-height: 88dvh; color: inherit; background: #08111df5; padding: 18px 22px; }
+    dialog::backdrop { background: #01061066; }
+    dialog h2 { margin: 0; font-size: 20px; font-weight: 500; }
+    dialog .row { min-height: 44px; cursor: pointer; }
+    dialog p { color: #bccddb; font-size: 13px; line-height: 1.55; }
+    dialog input { width: 18px; height: 18px; accent-color: var(--accent); }
+    #save { background: var(--accent); color: #07111d; width: 100%; min-height: 44px; margin-top: 10px; }
     @media (any-pointer: coarse) {
-      .panel:has(#panel-body[hidden]) .directions { display: flex; }
-      .directions button, .controls button, #toggle-panel { min-height: 44px; }
+      .directions { display: flex; }
+      button, .controls button { min-height: 44px; min-width: 44px; }
     }
     @media (pointer: coarse) {
-      .mouse-help { display: none; }
       .touch-help { display: inline; }
+      .mouse-help { display: none; }
     }
-    .hint { margin: 10px 0 0; color: #8fa8b2; font-size: 10px; line-height: 1.5; }
-    .stats { text-align: right; color: #9eb5c0; text-shadow: 0 2px 12px #07111d; font-size: 10px; line-height: 1.7; letter-spacing: .1em; text-transform: uppercase; }
-    .stats strong { display: block; color: #e7f2f4; font-size: 18px; letter-spacing: 0; font-weight: 500; }
-    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-    @media (max-height: 500px) {
-      .panel { max-height: 55dvh; overflow-y: auto; }
-      #panel-body { max-height: none; }
+    @media (max-width: 680px) {
+      .interface { padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+      .stats, .controls .caption { display: none; }
+      .identity { gap: 5px; }
+      h1 { font-size: 18px; }
+      .mark { width: 24px; height: 24px; }
+      .mark::before { width: 14px; height: 14px; }
+      .mark::after { width: 6px; height: 6px; }
+      .controls button, #toggle-panel { padding-inline: 7px; }
+      .panel { width: 100%; }
+      .settings { justify-content: space-between; }
+      .picker { min-width: 0; }
+      .picker:first-child { flex: 1; }
+      .picker + .picker { min-width: 0; flex: 1.55; margin: 0; }
+      button, select { font-size: 12px; }
+      .picker span { left: 6px; }
+      select { padding-inline: 6px 17px; }
+      .picker::after { right: 6px; }
     }
-    @media (max-width: 600px) {
-      .interface { padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-      .kicker { font-size: 9px; margin-bottom: 6px; }
-      h1 { font-size: 23px; }
-      .subtitle { font-size: 11px; }
-      .controls { gap: 5px; }
-      .controls button { padding: 9px 10px; font-size: 11px; }
-      .bottom { gap: 8px; }
-      .panel { padding: 12px 13px; max-width: min(340px, calc(100vw - 32px)); }
-      .panel-title { font-size: 10px; }
-      .instructions { font-size: 11px; line-height: 1.65; }
-      .directions { margin-top: 8px; }
-      .hint { margin-top: 7px; }
-      .stats { display: none; }
+    @media (max-width: 380px) {
+      .mark { display: none; }
+      h1 { font-size: 16px; }
+      .interface { padding-inline: 8px; }
+      .controls { gap: 0; }
+      #toggle-panel { font-size: 11px; }
+      select { font-size: 11px; }
     }
+    @media (max-height: 450px) {
+      .interface { padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom)); }
+      .panel { display: flex; align-items: center; gap: 5px; }
+      .directions { margin: 0; }
+      .directions button { padding: 0 6px; }
+      .quick-help, .directions .caption, .stats { display: none; }
+      .feedback { position: absolute; bottom: 74px; }
+      .settings { flex: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) { .interface { transition: none; } }
   </style>
 </head>
-<body>
+<body data-idle="false">
+  <canvas id="atmosphere" aria-hidden="true"></canvas>
   <canvas id="flow" tabindex="0" role="application" aria-label="Interactive vortex field" aria-describedby="keyboard-help"></canvas>
   <canvas id="markers" aria-hidden="true"></canvas>
   <div class="interface">
-    <header class="top">
-      <div class="identity" data-field-overlay><p class="kicker">An interactive flow study</p><h1>Vortex Field<span style="color:#76d6cf">.</span></h1><p class="subtitle">A little order in the chaos.</p></div>
-      <div class="controls" data-field-overlay><button id="pause" type="button" aria-pressed="false">Pause</button><button id="reset" type="button">New field</button></div>
+    <header>
+      <div class="identity" data-field-overlay><span class="mark"></span><h1>Vortex Field</h1></div>
+      <div class="controls glass" data-field-overlay>
+        <button id="pause" type="button" aria-pressed="false" aria-label="Pause" title="Pause"><span class="pause-symbol"></span><span class="caption" id="pause-label">Pause</span></button>
+        <button id="reset" type="button" aria-label="New field" title="New field"><span class="symbol" aria-hidden="true">↻</span><span class="caption">New field</span></button>
+        <button id="view" type="button" aria-pressed="false" aria-label="Immersive view" title="Immersive view"><span class="symbol" aria-hidden="true">◉</span><span class="caption">View</span></button>
+        <button id="fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen"><span class="expand"></span></button>
+      </div>
     </header>
-    <div class="bottom">
-      <section class="panel" id="panel" data-field-overlay aria-label="Simulation controls and instructions">
-        <div class="panel-header">
-          <p class="panel-title"><strong id="count">02 / 24</strong> vortices <span class="live" id="state-label">Running</span></p>
-          <button id="toggle-panel" type="button" aria-expanded="false" aria-controls="panel-body">Controls</button>
-        </div>
-        <p class="quick-help"><span class="mouse-help">Left click to add · Click a center to remove</span><span class="touch-help">Tap to add · Tap a center to remove</span><span class="keyboard-help">Arrows to move · Enter to add · Delete to remove</span></p>
+    <footer>
+      <section class="panel" id="panel" data-field-overlay aria-label="Field controls">
         <p class="feedback" id="announcement" role="status" aria-live="polite" aria-atomic="true"></p>
-        <div class="directions" role="group" aria-label="Direction for touchscreen taps and keyboard placement"><button type="button" id="clockwise" aria-pressed="true">↻ Clockwise</button><button type="button" id="counterclockwise" aria-pressed="false">↺ Counterclockwise</button></div>
-        <div id="panel-body" hidden>
-          <p class="instructions"><strong>Left click</strong> <span>to add clockwise</span><br><strong>Right click</strong> <span>to add counterclockwise</span><br><strong>Click a center</strong> <span>to remove a vortex</span></p>
-          <p class="hint" id="keyboard-help">Tab to the field. Arrow keys move the crosshair; Shift + arrows move precisely. Enter adds a vortex. Delete removes one. C reverses direction. N selects the next vortex.</p>
-          <p class="hint">On touchscreens, choose a direction, then tap the field.</p>
+        <p class="quick-help"><span class="mouse-help">Click to add · Right-click for opposite spin · Click a center to remove</span><span class="touch-help">Tap to add · Tap a center to remove</span><span class="keyboard-help">Arrows to move · Enter to add · Delete to remove</span></p>
+        <div class="settings glass">
+          <label class="picker"><span>Field</span>
+            <select id="preset">
+              <option>Trinity</option><option>Binary</option><option>Galaxy</option>
+              <option>Infinity</option><option>Chain</option><option>Chaos</option>
+              <option disabled hidden>Random</option><option disabled hidden>Custom</option>
+            </select>
+          </label>
+          <label class="picker"><span>Palette <i class="swatch"></i></span>
+            <select id="palette">
+              <option>Bioluminescence</option><option>Aurora</option><option>Solar</option>
+              <option>Nebula</option><option>Monochrome</option><option>Copper</option>
+            </select>
+          </label>
+          <button id="toggle-panel" type="button" aria-haspopup="dialog" aria-controls="panel-body">Controls</button>
+        </div>
+        <div class="directions glass" role="group" aria-label="Direction for touchscreen taps and keyboard placement">
+          <button type="button" id="clockwise" aria-label="Clockwise" aria-pressed="true"><span class="symbol">↻</span><span class="caption">Clockwise</span></button>
+          <button type="button" id="counterclockwise" aria-label="Counterclockwise" aria-pressed="false"><span class="symbol">↺</span><span class="caption">Counterclockwise</span></button>
         </div>
       </section>
-      <div class="stats" data-field-overlay>Computed on your device<br>idealized 2D flow</div>
-    </div>
+      <div class="stats" data-field-overlay><span id="state-label">Running</span> · <span id="count"></span> vortices</div>
+    </footer>
   </div>
+  <dialog id="panel-body" aria-labelledby="dialog-title">
+    <div class="row"><h2 id="dialog-title">Controls</h2><button id="close" aria-label="Close controls" class="symbol">×</button></div>
+    <label class="row">Show vortex markers <input type="checkbox" id="show-markers" checked></label>
+    <label class="row">Ambient flow <input type="checkbox" id="ambient" aria-describedby="ambient-help"></label>
+    <p id="ambient-help">Ambient flow slowly varies the strength of each vortex while running.</p>
+    <p>Use View to fade the controls and markers after a few seconds. Move or tap to reveal them. Escape leaves View.</p>
+    <p>Click for clockwise or right-click for counterclockwise. On touchscreens, choose a direction and tap. Select a center to remove it.</p>
+    <p id="keyboard-help">Tab to the field. Arrows move the crosshair. Hold Shift for precision. Enter adds, C reverses spin, N selects the next center and Delete removes it.</p>
+    <button id="save" type="button">Save artwork as PNG</button>
+  </dialog>
   <script>
-    const canvas = document.getElementById('flow');
-    const ctx = canvas.getContext('2d', { alpha: false });
-    const markers = document.getElementById('markers');
+
+    const element = id => document.getElementById(id);
+    const sky = element('atmosphere');
+    const canvas = element('flow');
+    const markers = element('markers');
+    const ctx = canvas.getContext('2d');
     const markerCtx = markers.getContext('2d');
-    const pauseButton = document.getElementById('pause');
-    const resetButton = document.getElementById('reset');
-    const clockwiseButton = document.getElementById('clockwise');
-    const counterButton = document.getElementById('counterclockwise');
-    const count = document.getElementById('count');
-    const stateLabel = document.getElementById('state-label');
-    const announcement = document.getElementById('announcement');
-    const panelBody = document.getElementById('panel-body');
-    const panelToggle = document.getElementById('toggle-panel');
+    const pauseButton = element('pause');
+    const clockwiseButton = element('clockwise');
+    const counterButton = element('counterclockwise');
+    const count = element('count');
+    const stateLabel = element('state-label');
+    const announcement = element('announcement');
+    const panelBody = element('panel-body');
+    const preset = element('preset');
+    const palette = element('palette');
+    const showMarkers = element('show-markers');
+    const ambient = element('ambient');
+    const view = element('view');
+    const fullscreen = element('fullscreen');
     const overlays = [...document.querySelectorAll('[data-field-overlay]')];
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const MAX_VORTICES = 24;
@@ -134,26 +233,34 @@
     const STRENGTH = 19000;
     const HIT_RADIUS = 22;
     const CLEARANCE = HIT_RADIUS + 6;
+    const TAU = 2 * Math.PI;
+    const palettes = {
+      // Background, deep current, clockwise, counterclockwise, highlights
+      Bioluminescence: ['#020916', '#105383', '#29f7ce', '#459dff', '#d5fff9'],
+      Aurora: ['#050b1b', '#21528e', '#22ffab', '#bc60ff', '#ffd4fa'],
+      Solar: ['#11030a', '#a81335', '#ffb61f', '#ff4122', '#fff2ad'],
+      Nebula: ['#09051d', '#4426ac', '#f05ff9', '#4a90ff', '#ffe5ff'],
+      Monochrome: ['#06070a', '#434750', '#f2f5ff', '#a0a7b9', '#ffffff'],
+      Copper: ['#110805', '#814128', '#ffc076', '#d86845', '#fff0cd']
+    };
+    let colors = palettes.Bioluminescence;
     let width = 0, height = 0, pixelRatio = 1;
     let vortices = [], particles = [];
     let blockedAreas = [];
     let selectedDirection = 1;
     let running = !motionPreference.matches;
-    let frameId = null, previousTime = 0;
+    let frameId = null, previousTime = 0, elapsed = 0;
+    let immersive = false, idle = false, idleTimer;
     const cursor = { x: 0, y: 0, visible: false, selected: null };
     let hoveredVortex = null;
-    const stages = Array.from({ length: 4 }, () => ({ x: 0, y: 0, rate: 0 }));
-    const paths = [[], [], []];
+    const ripples = [];
+    const stages = Array.from({ length: 4 }, () => ({ x: 0, y: 0, rate: 0, spin: 0 }));
 
     function report(message, warning = false) {
       announcement.textContent = message;
       announcement.dataset.warning = String(warning);
     }
-    function setCollapsed(collapsed) {
-      panelBody.hidden = collapsed;
-      panelToggle.setAttribute('aria-expanded', String(!collapsed));
-      panelToggle.textContent = collapsed ? 'Controls' : 'Hide controls';
-    }
+
     function measureControls() {
       blockedAreas = overlays.map(element => element.getBoundingClientRect())
         .filter(rect => rect.width > 0 && rect.height > 0)
@@ -190,8 +297,6 @@
       for (const vortex of vortices) {
         const point = findOpenPosition(vortex, positions);
         if (!point) {
-          // Preserve vortices on very small windows; collapsing gives them more room.
-          if (!panelBody.hidden) { setCollapsed(true); return keepVorticesAccessible(); }
           report('More room needed. Enlarge the window; N and Delete still select and remove vortices.', true);
           return false;
         }
@@ -209,75 +314,235 @@
       refreshField();
     }
 
-    function randomParticle() {
-      return { x: Math.random() * width, y: Math.random() * height, age: Math.random() * 9 + 2 };
+    function mix(a, b, ratio) {
+      const channels = [1, 3, 5].map(index => {
+        const start = parseInt(a.slice(index, index + 2), 16);
+        const end = parseInt(b.slice(index, index + 2), 16);
+        return Math.round(start + (end - start) * ratio);
+      });
+      return '#' + channels.map(value => value.toString(16).padStart(2, '0')).join('');
     }
+    // Precompute a continuous-looking ramp, then batch similar strokes together.
+    const STEPS = 12;
+    const SPIN_STEPS = 7;
+    const bands = Array.from({ length: SPIN_STEPS * STEPS }, () => ({ segments: [] }));
+    function applyPalette() {
+      colors = palettes[palette.value];
+      const [, deep, clockwise, reverse, light] = colors;
+      document.body.style.setProperty('--accent', mix(clockwise, light, .34));
+      document.body.style.setProperty('--reverse', mix(reverse, light, .35));
+      bands.forEach((band, index) => {
+        const speed = (index % STEPS) / (STEPS - 1);
+        const base = mix(reverse, clockwise, Math.floor(index / STEPS) / (SPIN_STEPS - 1));
+        band.color = speed < .6 ? mix(deep, base, speed / .6) : mix(base, light, (speed - .6) * 1.85);
+        band.alpha = .34 + .54 * speed;
+        band.width = .57 + .69 * speed;
+      });
+      if (width) rebuild();
+    }
+    function glow(context, x, y, size, color, opacity) {
+      const gradient = context.createRadialGradient(x, y, 0, x, y, size);
+      gradient.addColorStop(0, color);
+      gradient.addColorStop(1, color + '00');
+      context.globalAlpha = opacity;
+      context.fillStyle = gradient;
+      context.fillRect(x - size, y - size, size * 2, size * 2);
+      context.globalAlpha = 1;
+    }
+    function atmosphere(context) {
+      context.fillStyle = colors[0];
+      context.fillRect(0, 0, width, height);
+      glow(context, width * .5, height * .48, Math.hypot(width, height) * .54, colors[1], .24);
+      const size = Math.min(width, height) * .52;
+      for (const vortex of vortices) {
+        glow(context, vortex.x, vortex.y, size, colors[vortex.direction > 0 ? 2 : 3],
+          .16 / Math.sqrt(Math.max(3, vortices.length)));
+      }
+      // Stable fine dust behind the moving layers. Edits never reshuffle the sky.
+      context.fillStyle = colors[4];
+      for (let i = 1; i < width * height / 620; i++) {
+        const radius = .45 + (i % 7) * .14;
+        context.globalAlpha = .06 + (i % 11) * .033;
+        context.fillRect((i * .754877666 % 1) * width, (i * .569840296 % 1) * height, radius, radius);
+      }
+      context.globalAlpha = 1;
+    }
+    function randomParticle() {
+      return { x: Math.random() * width, y: Math.random() * height, age: Math.random() * 9 + 2,
+        bright: Math.random() < .045 };
+    }
+
     function field(x, y, output = {}) {
-      let vx = 0, vy = 0, rate = 0;
+      let vx = 0, vy = 0, rate = 0, spin = 0;
       for (const vortex of vortices) {
         const dx = x - vortex.x, dy = y - vortex.y;
-        const magnitude = STRENGTH / (dx * dx + dy * dy + CORE * CORE);
+        const magnitude = STRENGTH * (vortex.weight ?? 1) * (vortex.strength ?? 1) / (dx * dx + dy * dy + CORE * CORE);
         const factor = vortex.direction * magnitude;
         vx -= dy * factor;
         vy += dx * factor;
         // Sum absolute contributions: opposite vortices can cancel velocity without
         // cancelling shear. This bounds the local velocity gradient.
+        spin += factor;
         rate += magnitude;
       }
-      output.x = vx; output.y = vy; output.rate = rate;
+      output.x = vx; output.y = vy; output.rate = rate; output.spin = spin;
       return output;
     }
     function advanceParticle(p, dt, trace = null) {
-      let remaining = dt;
+      const direction = Math.sign(dt);
+      let remaining = Math.abs(dt);
       const [a, b, c, d] = stages;
       while (remaining > 1e-10) {
         field(p.x, p.y, a);
         const speed = Math.hypot(a.x, a.y);
         // RK4 with bounded rotation and displacement per substep. Drawing rate
         // no longer determines the accuracy of tight, fast orbits.
-        const step = Math.min(remaining, .25 / Math.max(a.rate, 1e-9), CORE * .25 / Math.max(speed, 1e-9));
+        const step = direction * Math.min(remaining, .25 / Math.max(a.rate, 1e-9), CORE * .25 / Math.max(speed, 1e-9));
         field(p.x + a.x * step / 2, p.y + a.y * step / 2, b);
         field(p.x + b.x * step / 2, p.y + b.y * step / 2, c);
         field(p.x + c.x * step, p.y + c.y * step, d);
         const nx = p.x + step * (a.x + 2 * b.x + 2 * c.x + d.x) / 6;
         const ny = p.y + step * (a.y + 2 * b.y + 2 * c.y + d.y) / 6;
-        if (trace && speed > 1) trace[speed > 150 ? 2 : speed > 55 ? 1 : 0].push(p.x, p.y, nx, ny);
+        if (trace && speed > 1) {
+          const spin = Math.round((1 + a.spin / a.rate) * .5 * (SPIN_STEPS - 1));
+          const level = Math.min(STEPS - 1, Math.floor(Math.sqrt(speed / 310) * STEPS));
+          trace[spin * STEPS + level].segments.push(p.x, p.y, nx, ny);
+          if (p.bright) highlights.push(p.x, p.y, nx, ny);
+        }
         p.x = nx; p.y = ny;
-        remaining -= step;
+        remaining -= Math.abs(step);
       }
     }
-    function background() {
-      ctx.fillStyle = '#07111d';
-      ctx.fillRect(0, 0, width, height);
+
+    const highlights = [];
+    function resetPaths() {
+      for (const band of bands) band.segments.length = 0;
+      highlights.length = 0;
+    }
+    function stroke(context, segments, color, thickness, alpha) {
+      context.beginPath();
+      for (let i = 0; i < segments.length; i += 4) {
+        context.moveTo(segments[i], segments[i + 1]);
+        context.lineTo(segments[i + 2], segments[i + 3]);
+      }
+      context.lineWidth = thickness;
+      context.globalAlpha = alpha;
+      context.strokeStyle = color;
+      context.stroke();
+    }
+    function drawPaths(context, opacity) {
+      context.globalCompositeOperation = 'lighter';
+      for (const band of bands) {
+        if (!band.segments.length) continue;
+        const alpha = band.alpha * opacity;
+        if (band.width > .96) stroke(context, band.segments, band.color, 5, alpha * .075);
+        stroke(context, band.segments, band.color, band.width, alpha);
+      }
+      if (highlights.length) {
+        stroke(context, highlights, colors[4], 4, opacity * .13);
+        stroke(context, highlights, colors[4], 1.45, Math.sqrt(opacity) * .75);
+      }
+      context.globalAlpha = 1;
+      context.globalCompositeOperation = 'source-over';
+    }
+    function drawHeads(context) {
+      context.fillStyle = colors[4];
+      for (const p of particles) {
+        if (!p.bright) continue;
+        context.beginPath();
+        context.arc(p.x, p.y, 1.1, 0, TAU);
+        context.fill();
+      }
+    }
+    // Trace back from the current heads without advancing the live simulation.
+    // This also gives paused scenes and high-resolution prints complete trails.
+    function drawHistory(context) {
+      const copies = particles.map(p => ({ ...p }));
+      const duration = Math.min(1.6, 6 / Math.max(1, vortices.length));
+      for (let i = 0; i < 8; i++) {
+        resetPaths();
+        for (const p of copies) advanceParticle(p, -duration / 8, bands);
+        drawPaths(context, Math.exp(-2.3 * duration * (i + .5) / 8));
+      }
+    }
+    function rebuild() {
+      atmosphere(sky.getContext('2d'));
+      ctx.clearRect(0, 0, width, height);
+      if (vortices.length) drawHistory(ctx);
+      drawMarkers();
+    }
+    // Store fade in the mask's pixels so the compositor uses a single alpha
+    // multiplication even on canvases that also apply alpha to the paint.
+    const fadeMask = document.createElement('canvas');
+    fadeMask.width = fadeMask.height = 1;
+    const fade = fadeMask.getContext('2d');
+    function paint(dt) {
+      fade.clearRect(0, 0, 1, 1);
+      fade.fillStyle = `rgba(0,0,0,${1 - Math.exp(-2.3 * dt)})`;
+      fade.fillRect(0, 0, 1, 1);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(fadeMask, 0, 0, width, height);
+      ctx.globalCompositeOperation = 'source-over';
+      resetPaths();
+      for (const p of particles) {
+        p.age -= dt;
+        if (p.x < -5 || p.x > width + 5 || p.y < -5 || p.y > height + 5 || p.age <= 0) {
+          Object.assign(p, randomParticle());
+          continue;
+        }
+        advanceParticle(p, dt, bands);
+      }
+      drawPaths(ctx, 1);
     }
     function updateCount() {
       count.textContent = `${String(vortices.length).padStart(2, '0')} / ${MAX_VORTICES}`;
       count.dataset.full = String(vortices.length >= MAX_VORTICES);
     }
+    function ring(x, y, radius, color, thickness, start = 0, length = TAU) {
+      markerCtx.beginPath();
+      markerCtx.arc(x, y, radius, start, start + length);
+      markerCtx.lineWidth = thickness;
+      markerCtx.strokeStyle = color;
+      markerCtx.stroke();
+    }
     function drawMarkers() {
       markerCtx.clearRect(0, 0, width, height);
-      markerCtx.font = '16px system-ui, sans-serif';
-      markerCtx.textAlign = 'center';
-      markerCtx.textBaseline = 'middle';
-      for (const vortex of vortices) {
-        const color = vortex.direction === 1 ? '#8ee6df' : '#f3b898';
-        markerCtx.beginPath();
-        markerCtx.arc(vortex.x, vortex.y, 16, 0, Math.PI * 2);
-        markerCtx.fillStyle = 'rgba(7, 17, 29, .84)';
-        markerCtx.fill();
-        markerCtx.strokeStyle = color;
-        markerCtx.lineWidth = 1.2;
-        markerCtx.stroke();
-        markerCtx.fillStyle = color;
-        markerCtx.fillText(vortex.direction === 1 ? '↻' : '↺', vortex.x, vortex.y + 1);
-      }
+      if (vortices.length) drawHeads(markerCtx);
+      if (idle) return;
       const target = cursor.visible ? vortices[vortexAt(cursor.x, cursor.y)] : hoveredVortex;
-      canvas.dataset.overCenter = String(Boolean(hoveredVortex));
+      for (const vortex of vortices) {
+        if (!showMarkers.checked && vortex !== target) continue;
+        const { x, y, direction } = vortex;
+        const color = colors[direction > 0 ? 2 : 3];
+        const angle = direction * elapsed * .8;
+        const radius = vortex === target ? 18 : 14;
+        glow(markerCtx, x, y, 37, color, .36);
+        markerCtx.beginPath();
+        markerCtx.arc(x, y, radius - 1, 0, TAU);
+        markerCtx.fillStyle = colors[0] + 'dc';
+        markerCtx.fill();
+        ring(x, y, radius, color + '77', 1);
+        ring(x, y, radius, colors[4], 1.5, angle, 1.8);
+        ring(x, y, radius, color, 1.5, angle + Math.PI, 1.8);
+        // A fixed arrowhead keeps spin legible even with motion paused.
+        ring(x, y, 6, colors[4], 1.4, direction > 0 ? .55 : Math.PI, TAU - .55);
+        markerCtx.beginPath();
+        markerCtx.moveTo(x + direction * 2, y - 2);
+        markerCtx.lineTo(x + direction * 6, y + 2);
+        markerCtx.lineTo(x + direction * 9, y - 2);
+        markerCtx.stroke();
+      }
+      for (const effect of ripples) {
+        const t = (elapsed - effect.start) / .55;
+        markerCtx.globalAlpha = (1 - t) ** 2;
+        ring(effect.x, effect.y, effect.removing ? 30 * (1 - t) : 14 + 48 * t, colors[4], 1.5);
+      }
+      markerCtx.globalAlpha = 1;
       if (target || cursor.visible) {
         const { x, y } = target || cursor;
-        const inner = target ? 19 : 0;
-        const outer = target ? 25 : 7;
-        markerCtx.strokeStyle = '#e7f2f4';
+        const inner = target ? 20 : 0;
+        const outer = target ? 26 : 7;
+        markerCtx.strokeStyle = '#ffffff';
         markerCtx.lineWidth = 1.5;
         markerCtx.beginPath();
         markerCtx.moveTo(x - outer, y); markerCtx.lineTo(x - inner, y);
@@ -286,96 +551,87 @@
         markerCtx.moveTo(x, y + inner); markerCtx.lineTo(x, y + outer);
         markerCtx.stroke();
       }
-      updateCount();
     }
-    function randomize() {
+    function refreshField() {
+      updateCount();
+      canvas.dataset.overCenter = String(Boolean(hoveredVortex));
+      if (!running) { rebuild(); return; }
+      atmosphere(sky.getContext('2d'));
+      drawMarkers();
+    }
+    function ripple(vortex, removing) {
+      if (running && !motionPreference.matches) ripples.push({ ...vortex, removing, start: elapsed });
+      preset.value = 'Custom';
+      hoveredVortex = null;
+    }
+
+    // Coordinates refer to the open band between the title and the field controls.
+    // Rotate the arrangement into the long axis on phones.
+    const layouts = {
+      Trinity: [[.28, .37, 1], [.53, .67, -1], [.73, .31, 1]],
+      Binary: [[.34, .42, 1], [.66, .58, -1]],
+      Galaxy: [[.5, .5, 1, 1.85], [.27, .5, 1, .55], [.5, .16, 1, .55], [.73, .5, 1, .55], [.5, .84, 1, .55]],
+      Infinity: [[.36, .5, 1], [.64, .5, 1]],
+      Chain: [[.16, .54, 1], [.33, .3, -1], [.5, .5, 1], [.67, .7, -1], [.84, .46, 1]]
+    };
+    function loadPreset(name) {
       measureControls();
       hoveredVortex = null;
+      ripples.length = 0;
       vortices = [];
-      for (const direction of [1, -1]) {
-        let position = null;
-        for (let attempt = 0; attempt < 100 && !position; attempt++) {
-          const x = CLEARANCE + Math.random() * Math.max(0, width - 2 * CLEARANCE);
-          const y = CLEARANCE + Math.random() * Math.max(0, height - 2 * CLEARANCE);
-          if (isOpen(x, y, vortices)) position = { x, y };
-        }
-        position ||= findOpenPosition({ x: width / 2, y: height / 2 }, vortices);
-        if (position) vortices.push({ ...position, direction });
+      const portrait = width < height;
+      const top = Math.max(CLEARANCE, ...blockedAreas.filter(r => r.top < 60).map(r => r.bottom));
+      const bottom = Math.min(height - CLEARANCE, ...blockedAreas.filter(r => r.bottom > height - 60).map(r => r.top));
+      const layout = layouts[name] || Array.from({ length: name === 'Chaos' ? 8 : 2 },
+        (_, i) => [Math.random(), Math.random(), i % 2 ? -1 : 1]);
+      for (const [u, v, direction, weight = 1] of layout) {
+        const x = width * (portrait ? v : u);
+        const y = top + (bottom - top) * (portrait ? u : v);
+        const point = findOpenPosition({ x, y }, vortices);
+        if (point) vortices.push({ ...point, direction, weight });
       }
+      preset.value = name;
+      canvas.dataset.overCenter = 'false';
       cursor.selected = null;
       particles = Array.from({ length: particleCount() }, randomParticle);
-      background();
-      drawMarkers();
-      report(vortices.length === 2 ? '' : 'Enlarge the window to make room for two vortices.', vortices.length !== 2);
-      if (!running) drawStill();
+      report(vortices.length === layout.length ? '' : 'Enlarge the window to show all centers.', vortices.length !== layout.length);
+      updateCount();
+      rebuild();
     }
     function particleCount() {
-      return Math.max(450, Math.min(1800, Math.round(width * height / 600)));
+      return Math.max(560, Math.min(2600, Math.round(width * height / 430)));
+    }
+    function prepareLayer(layer, ratio) {
+      layer.width = Math.round(width * ratio);
+      layer.height = Math.round(height * ratio);
+      const context = layer.getContext('2d');
+      context.setTransform(layer.width / width, 0, 0, layer.height / height, 0, 0);
+      return context;
     }
     function resize() {
       const oldWidth = width, oldHeight = height;
-      width = window.innerWidth;
-      height = window.innerHeight;
-      pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
-      for (const layer of [canvas, markers]) {
-        layer.width = Math.round(width * pixelRatio);
-        layer.height = Math.round(height * pixelRatio);
-      }
-      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      markerCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      if (height < 500) setCollapsed(true);
+      width = Math.max(1, window.innerWidth);
+      height = Math.max(1, window.innerHeight);
+      pixelRatio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4000000 / (width * height)));
+      prepareLayer(sky, Math.min(1, pixelRatio));
+      prepareLayer(canvas, pixelRatio);
+      prepareLayer(markers, pixelRatio);
       if (oldWidth && oldHeight) {
-        for (const vortex of vortices) { vortex.x *= width / oldWidth; vortex.y *= height / oldHeight; }
         cursor.x *= width / oldWidth; cursor.y *= height / oldHeight;
-        particles = Array.from({ length: particleCount() }, randomParticle);
-        background();
-        layoutChanged();
+        for (const p of particles) { p.x *= width / oldWidth; p.y *= height / oldHeight; }
+        for (const vortex of vortices) { vortex.x *= width / oldWidth; vortex.y *= height / oldHeight; }
+        ripples.length = 0;
+        if ((oldWidth < oldHeight) !== (width < height) && layouts[preset.value]) {
+          loadPreset(preset.value);
+        } else {
+          particles.length = Math.min(particles.length, particleCount());
+          while (particles.length < particleCount()) particles.push(randomParticle());
+          layoutChanged();
+          rebuild();
+        }
       } else {
-        randomize();
+        loadPreset('Trinity');
         Object.assign(cursor, findOpenPosition({ x: width / 2, y: height / 2 }) || clampPoint({ x: width / 2, y: height / 2 }));
-      }
-    }
-    function drawStill() {
-      // Show a field even when reduced motion starts the simulation paused.
-      const spacing = Math.max(18, Math.sqrt(width * height / 1800));
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(124, 213, 211, .55)';
-      ctx.beginPath();
-      for (let y = spacing / 2; y < height; y += spacing) {
-        for (let x = spacing / 2; x < width; x += spacing) {
-          const velocity = field(x, y);
-          const magnitude = Math.hypot(velocity.x, velocity.y);
-          if (magnitude < 1) continue;
-          const length = Math.min(10, magnitude / 8);
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + velocity.x / magnitude * length, y + velocity.y / magnitude * length);
-        }
-      }
-      ctx.stroke();
-    }
-    function paint(dt) {
-      ctx.fillStyle = `rgba(7, 17, 29, ${1 - Math.exp(-2.6 * dt)})`;
-      ctx.fillRect(0, 0, width, height);
-      // Batch tracer strokes by speed to keep the field smooth on phones.
-      paths.forEach(path => { path.length = 0; });
-      for (const p of particles) {
-        p.age -= dt;
-        if (p.x < -5 || p.x > width + 5 || p.y < -5 || p.y > height + 5 || p.age <= 0) {
-          Object.assign(p, randomParticle());
-          continue;
-        }
-        advanceParticle(p, dt, paths);
-      }
-      const colors = ['rgba(62, 151, 178, .32)', 'rgba(94, 215, 214, .57)', 'rgba(191, 243, 222, .85)'];
-      ctx.lineWidth = 1;
-      for (let i = 0; i < paths.length; i++) {
-        ctx.beginPath();
-        for (let j = 0; j < paths[i].length; j += 4) {
-          ctx.moveTo(paths[i][j], paths[i][j + 1]);
-          ctx.lineTo(paths[i][j + 2], paths[i][j + 3]);
-        }
-        ctx.strokeStyle = colors[i];
-        ctx.stroke();
       }
     }
     function animate(time) {
@@ -383,22 +639,33 @@
       if (!running || document.hidden) return;
       const dt = previousTime ? Math.min((time - previousTime) / 1000, .05) : 1 / 60;
       previousTime = time;
+      elapsed += dt;
+      while (ripples.length && elapsed - ripples[0].start >= .55) ripples.shift();
+      if (ambient.checked) {
+        vortices.forEach((vortex, i) => {
+          vortex.strength = 1 + .42 * Math.sin(elapsed * (.17 + .03 * (i % 4)) + i * 2.4);
+        });
+      }
       paint(dt);
+      drawMarkers();
       frameId = requestAnimationFrame(animate);
+    }
+    function labelButton(button, label) {
+      button.title = label;
+      button.setAttribute('aria-label', label);
     }
     function syncAnimation() {
       if (frameId !== null) cancelAnimationFrame(frameId);
       frameId = null;
       previousTime = 0;
-      pauseButton.textContent = running ? 'Pause' : 'Resume';
+      const label = running ? 'Pause' : 'Resume';
+      element('pause-label').textContent = label;
+      labelButton(pauseButton, label);
       pauseButton.setAttribute('aria-pressed', String(!running));
       stateLabel.textContent = running ? 'Running' : 'Paused';
       if (running && !document.hidden) frameId = requestAnimationFrame(animate);
     }
-    function refreshField() {
-      drawMarkers();
-      if (!running) { background(); drawStill(); }
-    }
+
     function setDirection(direction) {
       selectedDirection = direction;
       clockwiseButton.setAttribute('aria-pressed', String(direction === 1));
@@ -416,6 +683,7 @@
     }
     function removeVortex(index) {
       if (index < 0) { report('No vortex at the crosshair. Press N to select one.'); return; }
+      ripple(vortices[index], true);
       vortices.splice(index, 1);
       cursor.selected = null;
       report(`Vortex removed. ${vortices.length} of ${MAX_VORTICES} active.`);
@@ -430,6 +698,7 @@
       if (!isOpen(x, y)) { report('Move farther from the controls or screen edge to add a vortex.', true); return; }
       if (vortexAt(x, y) !== -1) { report('A vortex is already here. Press Delete to remove it.'); return; }
       const vortex = { x, y, direction };
+      ripple(vortex, false);
       vortices.push(vortex);
       if (cursor.visible) cursor.selected = vortex;
       report(`${direction === 1 ? 'Clockwise' : 'Counterclockwise'} added. ${vortices.length}/${MAX_VORTICES} active.${vortices.length === MAX_VORTICES ? ' Limit reached; remove one to add another.' : ''}`, vortices.length === MAX_VORTICES);
@@ -446,16 +715,19 @@
       const target = vortices[vortexAt(event.clientX, event.clientY)] || null;
       if (target === hoveredVortex && !cursor.visible) return;
       hoveredVortex = target;
+      canvas.dataset.overCenter = String(Boolean(target));
       cursor.visible = false;
       drawMarkers();
     });
     canvas.addEventListener('pointerleave', () => {
       hoveredVortex = null;
+      canvas.dataset.overCenter = 'false';
       drawMarkers();
     });
     canvas.addEventListener('contextmenu', event => event.preventDefault());
     canvas.addEventListener('pointerdown', event => {
       if (event.isPrimary === false || (event.button !== 0 && event.button !== 2)) return;
+      if (idle) { wake(); return; }
       const bounds = canvas.getBoundingClientRect();
       const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
       hoveredVortex = null;
@@ -505,18 +777,91 @@
       }
       drawMarkers();
     });
+
+    function setIdle(value) {
+      idle = value;
+      document.body.dataset.idle = String(idle);
+      drawMarkers();
+    }
+    function wake() {
+      clearTimeout(idleTimer);
+      if (idle) setIdle(false);
+      if (!immersive || panelBody.open) return;
+      idleTimer = setTimeout(() => {
+        if (!panelBody.open && !document.activeElement?.matches(':focus-visible')) setIdle(true);
+      }, 3000);
+    }
+    function setView(enabled) {
+      immersive = enabled;
+      view.setAttribute('aria-pressed', String(immersive));
+      labelButton(view, enabled ? 'Leave immersive view' : 'Immersive view');
+      report(enabled ? 'Controls fade in 3 seconds. Move or tap to show them.' : '');
+      if (enabled) view.blur();
+      wake();
+    }
+    async function toggleFullscreen() {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        report('Fullscreen unavailable. Use View to hide the controls.', true);
+      }
+    }
+    function exportArt() {
+      const output = document.createElement('canvas');
+      const scale = Math.min(4096 / Math.max(width, height), Math.sqrt(12000000 / (width * height)));
+      const context = prepareLayer(output, scale);
+      atmosphere(context);
+      if (vortices.length) {
+        drawHistory(context);
+        drawHeads(context);
+      }
+      const filename = 'vortex-' + palette.value.toLowerCase() + '.png';
+      output.toBlob(blob => {
+        if (!blob) { report('Could not save the artwork. Try again.', true); return; }
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = URL.createObjectURL(blob);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      }, 'image/png');
+      panelBody.close();
+    }
     pauseButton.addEventListener('click', () => { running = !running; syncAnimation(); });
-    resetButton.addEventListener('click', randomize);
+    element('reset').addEventListener('click', () => loadPreset('Random'));
     clockwiseButton.addEventListener('click', () => setDirection(1));
     counterButton.addEventListener('click', () => setDirection(-1));
-    panelToggle.addEventListener('click', () => { setCollapsed(!panelBody.hidden); layoutChanged(); });
+    element('toggle-panel').addEventListener('click', () => panelBody.showModal());
+    element('close').addEventListener('click', () => panelBody.close());
+    panelBody.addEventListener('close', wake);
+    element('save').addEventListener('click', exportArt);
+    preset.addEventListener('change', () => loadPreset(preset.value));
+    palette.addEventListener('change', applyPalette);
+    showMarkers.addEventListener('change', drawMarkers);
+    ambient.addEventListener('change', () => {
+      if (!ambient.checked) {
+        for (const vortex of vortices) vortex.strength = 1;
+        if (!running) rebuild();
+      }
+    });
+    view.addEventListener('click', () => setView(!immersive));
+    fullscreen.hidden = !document.fullscreenEnabled;
+    fullscreen.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      labelButton(fullscreen, document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
+    });
+    document.addEventListener('pointermove', wake);
+    document.addEventListener('pointerdown', wake);
+    document.addEventListener('focusin', wake);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && immersive && !panelBody.open) setView(false);
+      else wake();
+    });
     document.addEventListener('visibilitychange', syncAnimation);
     window.addEventListener('resize', resize);
-    setCollapsed(true);
+    applyPalette();
     resize();
     syncAnimation();
-    // Also respond to text wrapping, zoom and panel expansion without requiring
-    // a window resize. Reserve space for the full deletion target, not just its dot.
     if (typeof ResizeObserver !== 'undefined') {
       const layoutObserver = new ResizeObserver(layoutChanged);
       overlays.forEach(element => layoutObserver.observe(element));

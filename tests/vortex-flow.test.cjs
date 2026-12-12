@@ -11,33 +11,47 @@ function fixture(width = 1280, height = 800, reducedMotion = false) {
   const frames = new Map();
   let frameId = 0, seed = 7419, layoutObserver;
   const listeners = {};
-  const context = Object.fromEntries(['clearRect', 'fillRect', 'setTransform', 'beginPath', 'arc', 'fill', 'stroke', 'fillText', 'moveTo', 'lineTo'].map(key => [key, () => {}]));
+  const context = Object.fromEntries(['clearRect', 'drawImage', 'fillRect', 'setTransform', 'beginPath', 'arc', 'fill', 'stroke', 'fillText', 'moveTo', 'lineTo'].map(key => [key, () => {}]));
+  context.createRadialGradient = () => ({ addColorStop() {} });
   const elements = {};
-  const document = { hidden: false, activeElement: null, getElementById: id => elements[id], querySelectorAll: () => overlays,
+  const timers = new Map();
+  const downloads = [];
+  const document = { body: { style: { setProperty() {} }, dataset: {} }, hidden: false,
+    fullscreenEnabled: true,
+    documentElement: { requestFullscreen() { document.fullscreenElement = this; } },
+    exitFullscreen() { document.fullscreenElement = null; },
+    createElement: id => element(id), activeElement: null, getElementById: id => elements[id], querySelectorAll: () => overlays,
     addEventListener: (name, fn) => { listeners[name] = fn; } };
   const window = { innerWidth: width, innerHeight: height, devicePixelRatio: 2,
     matchMedia: () => ({ matches: reducedMotion }), addEventListener: (name, fn) => { listeners[name] = fn; } };
   function rect(x, y, w, h) { return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h }; }
   function element(id) {
     return { id, hidden: false, dataset: {}, textContent: '', attributes: {}, listeners: {},
-      getContext: () => context, setAttribute(name, value) { this.attributes[name] = value; },
+      getContext: () => context,
+      showModal() { this.open = true; }, close() { this.open = false; this.emit('close'); },
+      click() { downloads.push(this.download); }, toBlob(fn) { fn({}); },
+      blur() { document.activeElement = null; }, matches() { return false; }, setAttribute(name, value) { this.attributes[name] = value; },
       addEventListener(name, fn) { this.listeners[name] = fn; },
       emit(name, event = {}) { this.listeners[name]?.(event); },
       focus() { if (document.activeElement === this) return; document.activeElement?.emit('blur'); document.activeElement = this; this.emit('focus'); },
       getBoundingClientRect: () => rect(0, 0, window.innerWidth, window.innerHeight) };
   }
   for (const match of html.matchAll(/\bid="([^"]+)"/g)) elements[match[1]] = element(match[1]);
+  elements.palette.value = "Bioluminescence";
+  elements["show-markers"].checked = true;
   const overlays = ['identity', 'controls', 'panel', 'stats'].map(id => elements[id] ||= element(id));
   elements.identity.getBoundingClientRect = () => rect(16, 18, 160, 70);
   elements.controls.getBoundingClientRect = () => rect(window.innerWidth - 156, 18, 140, 40);
   elements.panel.getBoundingClientRect = () => {
-    const h = elements['panel-body'].hidden ? 110 : 280;
+    const h = 110;
     return rect(16, window.innerHeight - 16 - h, Math.min(380, window.innerWidth - 32), h);
   };
   elements.stats.getBoundingClientRect = () => window.innerWidth <= 600 ? rect(0, 0, 0, 0) : rect(window.innerWidth - 156, window.innerHeight - 60, 140, 44);
   const math = Object.create(Math);
   math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const environment = vm.createContext({ window, document, Math: math,
+    setTimeout(fn, ms) { timers.set(ms, fn); return ms; }, clearTimeout(id) { timers.delete(id); },
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
     requestAnimationFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelAnimationFrame: id => frames.delete(id),
     ResizeObserver: class { constructor(fn) { layoutObserver = fn; } observe() {} } });
   vm.runInContext(source, environment);
@@ -60,7 +74,7 @@ function fixture(width = 1280, height = 800, reducedMotion = false) {
       }
     }
   }
-  return { run, key, click, elements, window, document, frames, listeners, assertAccessible, layout: () => layoutObserver() };
+  return { run, key, click, timers, downloads, elements, window, document, frames, listeners, assertAccessible, layout: () => layoutObserver() };
 }
 
 test('dense vortex orbits stay accurate across 20, 30, 60 and 120 FPS', () => {
@@ -98,13 +112,16 @@ test('random pairs are visible on desktop, portrait and landscape screens', () =
   }
 });
 
-test('panel expansion, layout changes and rotation preserve accessible vortices', () => {
+test('controls dialog, layout changes and rotation preserve accessible vortices', () => {
   const app = fixture(375,667);
   app.run('vortices=[]'); app.click(200,450);
   assert.equal(app.run('vortices.length'), 1);
   app.elements['toggle-panel'].emit('click');
-  assert.equal(app.elements['toggle-panel'].attributes['aria-expanded'], 'true');
+  assert(app.elements['panel-body'].open);
+  assert.equal(app.run('vortices[0].y'), 450);
   app.assertAccessible(); assert.equal(app.run('vortices.length'), 1);
+  app.elements.close.emit('click');
+  assert(!app.elements['panel-body'].open);
   app.elements.panel.getBoundingClientRect = () => ({left:16,top:250,right:356,bottom:651,width:340,height:401});
   app.layout(); app.assertAccessible();
   // Restore a responsive panel rectangle for the rotation.
@@ -156,4 +173,73 @@ test('pause, hidden-tab suspension and reduced-motion start retain correct anima
   app.document.hidden=false; app.listeners.visibilitychange(); assert.equal(app.frames.size,1);
   app.elements.pause.emit('click'); assert.equal(app.frames.size,0);
   app.elements.reset.emit('click'); assert.equal(app.frames.size,0); assert.equal(app.run('vortices.length'),2);
+});
+
+test('presets fit short and tall screens, palettes preserve the field and paused particle positions', () => {
+  for (const [w, h] of [[1280,800], [320,568], [812,375]]) {
+    const app = fixture(w, h, true);
+    const { preset, palette } = app.elements;
+    assert.equal(preset.value, 'Trinity');
+    for (const [name, count] of Object.entries({ Trinity:3, Binary:2, Galaxy:5, Infinity:2, Chain:5, Chaos:8 })) {
+      preset.value = name;
+      preset.emit('change');
+      assert.equal(app.run('vortices.length'), count);
+      app.assertAccessible();
+      assert(app.run('bands.some(band => band.segments.length)'));
+    }
+    const before = app.run('JSON.stringify([vortices,particles])');
+    for (const name of ['Aurora', 'Solar', 'Nebula', 'Copper', 'Monochrome', 'Bioluminescence']) {
+      palette.value = name;
+      palette.emit('change');
+      assert(app.run('colors === palettes[palette.value]'));
+      assert(app.run('bands.every(band => /^#[0-9a-f]{6}$/.test(band.color))'));
+      assert.equal(app.run('JSON.stringify([vortices,particles])'), before);
+    }
+    assert.equal(app.frames.size, 0);
+  }
+});
+
+test('immersive view wakes without editing, respects an open dialog and exits on Escape', () => {
+  const app = fixture();
+  const { elements, timers, listeners, run } = app;
+  elements.view.emit('click');
+  timers.get(3000)();
+  assert.equal(app.document.body.dataset.idle, 'true');
+  const before = run('JSON.stringify(vortices)');
+  app.click(500, 300, 0, 'touch');
+  assert.equal(run('JSON.stringify(vortices)'), before);
+  assert.equal(app.document.body.dataset.idle, 'false');
+  elements['toggle-panel'].emit('click');
+  timers.get(3000)();
+  assert.equal(run('idle'), false);
+  elements.close.emit('click');
+  listeners.keydown({ key: 'Escape' });
+  assert.equal(elements.view.attributes['aria-pressed'], 'false');
+  assert(!timers.has(3000));
+  elements.fullscreen.emit('click');
+  listeners.fullscreenchange();
+  assert.equal(elements.fullscreen.title, 'Exit fullscreen');
+  elements.fullscreen.emit('click');
+  assert.equal(app.document.fullscreenElement, null);
+});
+
+test('ambient strength, edit effects and artwork export leave particle simulation controllable', () => {
+  const app = fixture(390, 844);
+  const { elements, run } = app;
+  elements.ambient.checked = true;
+  run('animate(10)');
+  assert(run('vortices.some(v => v.strength !== 1)'));
+  elements.ambient.checked = false;
+  elements.ambient.emit('change');
+  assert(run('vortices.every(v => v.strength === 1)'));
+  app.click(42, 400);
+  assert.equal(elements.preset.value, 'Custom');
+  app.click(42, 400);
+  assert.equal(run('ripples.length'), 2);
+  run('for (let time = 60; time <= 660; time += 50) animate(time)');
+  assert.equal(run('ripples.length'), 0);
+  const before = run('JSON.stringify([vortices,particles])');
+  elements.save.emit('click');
+  assert.deepEqual(app.downloads, ['vortex-bioluminescence.png']);
+  assert.equal(run('JSON.stringify([vortices,particles])'), before);
 });
