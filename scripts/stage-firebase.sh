@@ -5,4 +5,4 @@ set -eu
 cd "$(dirname "$0")/.."
 rm -rf firebase-public
 mkdir -p firebase-public
-cp index.html firebase-public/index.html
+cp index.html field.js controls.js firebase-public/
