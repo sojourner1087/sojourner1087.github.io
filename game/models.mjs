@@ -180,13 +180,33 @@ export function skiff(detail=false) {
   return ship;
 }
 
-function drone(flanker) {
+function drone(role, armor=0) {
+  const flanker=role==='flanker';
   const a = new Assembly();
-  const trim = flanker ? 0xff6b20 : 0xd62243;
+  const trim = ({flanker:0xff6b20, drifter:0xef4197, hunter:0xff2a17, diver:0x9352ff,
+    escort:0x93a9c2, carrier:0xffbd29, interceptor:0xf44220})[role] ?? 0xd62243;
   a.hull(0,[[-9,1,-2,1,3],[-3,5,-4,4,6],[5,4,-1,1,4],[8,2,-1,0,2]],ink,trim);
   for (const s of [-1,1]) {
     const plate = (p,z,c) => a.plate(p.map(([x,y])=>[s*x,y]),z,2,c,trim);
-    if(flanker) {
+    if(role==='diver') {
+      plate([[1,-13],[8,6],[4,12],[1,6]],2,trim);
+      plate([[4,2],[6,6],[4,11],[3,8]],3,white);
+    } else if(role==='hunter') {
+      plate([[2,4],[7,7],[11,-3],[7,-11],[6,-1]],1,trim);
+      plate([[7,6],[10,-3],[9,-6],[6,1]],3,white);
+    } else if(role==='drifter') {
+      plate([[1,1],[13,6],[8,-2],[2,-4]],2,trim);
+      plate([[4,3],[12,6],[10,4]],3,white);
+    } else if(role==='interceptor') {
+      plate([[1,10],[12,5],[10,-7],[2,-12]],1,trim);
+      plate([[5,9],[14,4],[15,-4],[8,-10]],2,ink);
+      if(armor>=2) plate([[7,7],[13,3],[11,-5],[5,-8]],5,steel);
+      if(armor>=3) plate([[2,10],[9,6],[5,-4],[2,-5]],6,white);
+      if(armor===4) plate([[5,-7],[13,-4],[10,-11],[2,-12]],7,orange);
+    } else if(role==='carrier'||role==='escort') {
+      plate([[2,7],[9,5],[9,-6],[3,-9]],2,role==='carrier'?amber:steel);
+      plate([[3,3],[10,1],[9,-2],[3,-1]],3,ink);
+    } else if(flanker) {
       plate([[1,-7],[13,8],[6,6],[3,2]],2,trim);
       plate([[3,-1],[11,8],[6,13],[5,4]],3,steel);
       plate([[3,-4],[9,2],[10,6],[3,0]],3.4,white);
@@ -255,8 +275,8 @@ function sortingEngine() {
   hub.ring(0,0,3,41,26,4,alloy,true,24);
   hub.ring(0,0,7,26,22,3,amber,true,24);
   hub.ring(0,0,10,22,17,1,ink,true,24);
-  hub.ring(0,0,11,17,0,3,0xf31e29,true,24);
-  for(const s of [-1,1]) hub.quad([0,-5,15],[14*s,6,15],[14*s,10,15],[0,-1,15],white);
+  hub.ring(0,0,11,17,0,3,ink,true,24);
+  for(const s of [-1,1]) hub.ring(0,0,14,6+s,5+s,0,orange,true,20);
   for(let i=0;i<12;i++) {
     const p = (r,f)=>[r*Math.cos(tau*(i+f)/12),r*Math.sin(tau*(i+f)/12)];
     ring.plate([p(27,0),p(43,.07),p(43,.87),p(27,.92)],10,6,i%3?steel:orange,ink);
@@ -286,7 +306,9 @@ function sortingEngine() {
 
 export function fleet() {
   return {
-    scout:drone(false), flanker:drone(true), rocks:[rock(1),rock(2),rock(3)], boss:sortingEngine(),
+    ...Object.fromEntries(['scout','hunter','drifter','diver','carrier','escort','flanker'].map(role=>[role,drone(role)])),
+    armor:[1,2,3,4].map(hp=>drone('interceptor',hp)),
+    rocks:[rock(1),rock(2),rock(3)], boss:sortingEngine(),
     satellite:relay(false), wreck:relay(true), cargo:cargoPod()
   };
 }

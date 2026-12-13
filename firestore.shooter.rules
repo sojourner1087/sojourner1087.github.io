@@ -1,6 +1,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /leaderboards/top10-v2 {
+      allow get: if true;
+    }
     match /leaderboards/top10 {
       allow get: if true;
     }

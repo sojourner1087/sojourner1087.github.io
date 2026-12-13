@@ -194,7 +194,7 @@ export function createView(canvas) {
     }
     scale=.35;
     pilot.scale.setScalar(scale);
-    const jump=reduced?0:Math.sin(s.interlude*PI/120)**2;
+    const jump=reduced?0:Math.sin(s.interlude*PI/(s.circuit>1&&s.station===0?240:120))**2;
     pilot.position.set(s.x-180,320-s.y+95*jump,-215*jump);
     pilot.rotation.set(-.35-.75*jump,-bank*.66,-bank*.135,'ZXY');
     pilot.wings.forEach((wing,i)=>{
@@ -206,17 +206,22 @@ export function createView(canvas) {
       if (e.delay || !['rock','scout','flanker'].includes(e.kind)) continue;
       const rock=e.kind==='rock';
       if (rock && !variants.has(e)) variants.set(e,Math.floor(Math.abs(e.x)/17)%3);
-      const model=rock?assets.rocks[variants.get(e)]:assets[e.kind];
+      const model=rock ? assets.rocks[variants.get(e)] :
+        e.role==='interceptor' ? assets.armor[e.hp-1] : assets[e.role??e.kind];
       let mesh=pool[used++];
       if(!mesh) { mesh=model.clone(); scene.add(mesh); pool.push(mesh); }
       mesh.visible=true;
       mesh.geometry=model.geometry;
       mesh.position.set(e.x-180,320-e.y,0);
       const entry=Math.min(1,.69+e.age/56);
-      mesh.scale.setScalar(rock ? 1:entry);
+      mesh.scale.setScalar(rock ? e.radius/14 : entry);
       if(rock) mesh.rotation.set(e.age*.019,e.age*.013,e.vx*e.age*.018);
       else if(e.kind==='flanker') mesh.rotation.set(.3,.55*sin(t*4),Math.sign(e.vx)*1.2,'ZXY');
-      else mesh.rotation.set(.22+.08*sin(t*5),.41*sin(e.age*.065),.13*cos(e.age*.07));
+      else {
+        const banking=e.role==='drifter'||e.role==='diver';
+        mesh.rotation.set(.22+.08*sin(t*5),banking?e.vx*.35:.41*sin(e.age*.065),
+          banking?Math.atan2(e.vx,e.vy)*.72:.13*cos(e.age*.07));
+      }
     }
     for(let i=used;i<pool.length;i++) pool[i].visible=false;
     const boss=assets.boss;
@@ -226,13 +231,18 @@ export function createView(canvas) {
       boss.position.set((s.boss?.x??180)-180,215+130*(1-approach),-480*(1-approach));
       boss.scale.setScalar(.32+.68*approach);
       boss.rotation.x=-.14+.08*cos(t);
-      boss.rotor.rotation.z=t*.55;
-      boss.arms.forEach((arm,i)=>arm.rotation.z=(i?1:-1)*(.34*cos(t*PI)-.08));
+      const phase=s.boss?.phase??1;
+      boss.rotor.rotation.z=t*(.34+.2*phase);
+      boss.rotor.visible=phase<3;
+      boss.arms.forEach((arm,i)=>{
+        arm.rotation.z=(i?1:-1)*(.34*cos(t*PI+(phase>=2?i*PI:0))-.08);
+        arm.rotation.x=phase===3 ? .33*sin(t*6+i):0;
+      });
     }
     let source;
     for (let i=effects.length-1;i>=0;i--) {
       const p=effects[i];
-      if (p.kind==='burst'||p.kind==='engine'||p.kind==='hit'||p.kind==='rock-hit') {
+      if (p.kind==='burst'||p.kind==='engine'||p.kind==='rupture'||p.kind==='hit'||p.kind==='rock-hit') {
         source=p;
         break;
       }

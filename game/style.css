@@ -252,3 +252,9 @@ tbody tr:first-child {color:var(--orange)}
 @media(prefers-reduced-motion:reduce) {
   * {transition:none!important}
 }
+#practice {color:var(--orange);letter-spacing:.05em}
+#dispatch-detail {color:#ffbf76}
+#dispatch-detail:empty {display:none}
+#station-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#timer {flex-shrink:0}
+@media(max-height:550px){#practice{display:none}}

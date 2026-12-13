@@ -48,7 +48,8 @@ test('rendering each station leaves replay state intact through the boss and com
     const run = newRun(345);
     run.station = i;
     for (let j=0;j<ticks;j++) {
-      step(run,movement(Math.sin(j*.041)*.4,Math.cos(j*.032)*.12,j>ticks-80));
+      const target=run.boss?.targetX ?? (run.route && run.tick>=run.route.start+run.route.wait ? run.route.to : run.x);
+      step(run,movement((target-run.x)/4,0,true));
     }
     assert.equal(run.tick,ticks);
     if (i===4) assert.ok(run.boss);

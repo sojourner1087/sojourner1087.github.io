@@ -23,3 +23,41 @@ export async function leaderboardRequest(action, payload = {}) {
     clearTimeout(timer);
   }
 }
+
+// Queue verified boundaries without pausing play for a network round trip.
+// Keep an unacknowledged segment for retry, including lost responses.
+export function rankedFlight(ticket, request = leaderboardRequest) {
+  const pending = [];
+  const {runId, token} = ticket;
+  let start = 0, changes = [], syncing;
+  function flush() {
+    if (!syncing) {
+      syncing = (async () => {
+        while (pending.length) {
+          const segment = pending[0];
+          const ack = await request('checkpoint', segment);
+          if (ack.status !== 'advanced' || ack.circuit !== segment.circuit + 1) {
+            throw new Error('Unconfirmed circuit.');
+          }
+          pending.shift();
+        }
+      })().finally(() => { syncing = null; });
+    }
+    return syncing;
+  }
+  return {
+    runId, token,
+    record(tick, control) { recordInput(changes, tick-start, control); },
+    advance(run) {
+      pending.push({runId, token, circuit:run.circuit-1, terminalTick:run.tick-start, changes});
+      start = run.tick;
+      changes = [];
+      flush().catch(() => { /* Retry on the next circuit or at results. */ });
+    },
+    async finish(run) {
+      const segment = {runId, token, circuit:run.circuit, terminalTick:run.tick-start, changes};
+      await flush();
+      return request('finish', segment);
+    }
+  };
+}

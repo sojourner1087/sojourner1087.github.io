@@ -87,6 +87,47 @@ const plates=[
   [1,3,'#ffc384'],[2,1,'#ff7238'],[2,2,'#d79dff'],[2,3,'#7eb8ff']
 ];
 
+// The same relays age with each return. Parallax fragments orbit a cracked
+// eclipse in Dark Matter. The horizon tightens and heats on later circuits.
+function eclipse(c,s,w,h,t,dx,low) {
+  const tier=min(s.circuit-1,3);
+  const u=min(w,h);
+  const color=['','#bb83ff','#61caff','#ff7548'][tier];
+  c.fillStyle=['','#35184f44','#06144770','#28061b66'][tier];
+  c.fillRect(0,0,w,h);
+  c.save();
+  c.translate(w*(s.station%2 ? .27 : .73)+u*dx*.06,h*(.26+.025*cos(t*.2)));
+  c.rotate(t*.027);
+  const r=u*(.14+.033*tier);
+  glow(c,0,0,r*1.75,color,.6);
+  circle(c,0,0,r,'#030516');
+  circle(c,0,0,r,color+'aa',u*.004);
+  if(tier>1) {
+    c.save();
+    c.globalCompositeOperation='lighter';
+    c.rotate(-.5);
+    c.scale(1,.29);
+    for(let i=0;i<tier*5;i++) {
+      const d=r*(1.24+.1*i);
+      const a=i*1.5+t*(i%3+1)*.12;
+      c.beginPath(); c.arc(0,0,d,a,a+1.9);
+      c.strokeStyle=i%4?color+'55':'#ffdebc99'; c.lineWidth=u*.009; c.stroke();
+    }
+    c.restore();
+  }
+  for(let i=0;i<(low?10:32);i++) {
+    const a=noise(i)*tau+t*.04, d=r*(.94+noise(i+40)*.86);
+    const x=cos(a)*d, y=sin(a)*d;
+    c.save(); c.translate(x,y); c.rotate(a+i+t*.11);
+    const f=u*.023*(noise(i+11)+.18);
+    c.fillStyle='#050916';
+    c.beginPath(); c.moveTo(-f,0); c.lineTo(0,-f); c.lineTo(f*.8,f*.65); c.closePath(); c.fill();
+    line(c,-f,0,0,-f,color+'77',.9);
+    c.restore();
+  }
+  c.restore();
+}
+
 function atmosphere(c,images,s,w,h,t,dx,dy,low,still,box) {
   const station=s?.station;
   const [atlas,slot,palette]=s?plates[station]:[0,0,'#9dcfff'];
@@ -101,6 +142,7 @@ function atmosphere(c,images,s,w,h,t,dx,dy,low,still,box) {
     c.drawImage(img,sx,sy,sw-crop*2,sh-crop*2,(w-sw*scale)*bias+dx*u*.014,
       (h-sh*scale)*.38+dy*u*.015,sw*scale,sh*scale);
   }
+  if (s?.circuit>1) eclipse(c,s,w,h,t,dx,low);
   if (station===7) {
     const cx=w*.5+dx*u*.04,cy=h*.29+dy*u*.04;
     const a=.33+.2*sin(t*.5), d=u*.2;
@@ -124,7 +166,7 @@ function atmosphere(c,images,s,w,h,t,dx,dy,low,still,box) {
     glow(c,x,y,u*.35,'#b37cff',.55);
   }
   // Foreground drift has more parallax than the sky and the far dust.
-  const warp=!still && s?.interlude ? sin(s.interlude*PI/120) : 0;
+  const warp=!still && s?.interlude ? sin(s.interlude*PI/(s.station===0&&s.circuit>1?240:120)) : 0;
   const count=low?128:stars.length;
   for(let i=0;i<count;i++) {
     const star=stars[i],z=star.z;

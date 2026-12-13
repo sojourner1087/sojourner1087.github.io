@@ -1,7 +1,7 @@
-import { RULESET_VERSION, STATIONS, newRun, movement, multiplier, clamp, step } from './simulation.mjs';
+import { RULESET_VERSION, STATIONS, circuitInfo, newRun, movement, multiplier, clamp, step } from './simulation.mjs';
 import { createRenderer } from './render.mjs';
 import { playEvent, soundOn, soundscape, toggleSound, tone } from './audio.mjs';
-import { leaderboardRequest, recordInput } from './leaderboard.mjs';
+import { leaderboardRequest, rankedFlight } from './leaderboard.mjs';
 
 const id = name => document.getElementById(name);
 const field = id('field'), stage = id('stage');
@@ -18,7 +18,7 @@ const panel = id('panel'), keys = new Set();
 const held = new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD','KeyW','KeyS','Space']);
 const pad = (value, length) => String(value).padStart(length, '0');
 const touchDevice = () => matchMedia('(pointer: coarse)').matches;
-const storageKey = 'dead-letter-orbit.records.v1';
+const storageKey = 'dead-letter-orbit.records.v' + RULESET_VERSION;
 let record = { best: 0, furthest: 0, flights: 0 };
 try {
   const stored = JSON.parse(localStorage.getItem(storageKey));
@@ -69,7 +69,8 @@ async function refreshLeaderboard() {
   }
   const revision = ++boardRevision;
   try {
-    const { rows } = await leaderboardRequest();
+    const { rows, version } = await leaderboardRequest();
+    if (version !== RULESET_VERSION) throw new Error('Leaderboard version mismatch.');
     if (revision === boardRevision) showLeaderboard(rows);
   } catch {
     if (revision === boardRevision && id('leaderboard-table').hidden) {
@@ -126,7 +127,7 @@ function updateHud() {
     hud.run = run;
   }
   const station = STATIONS[run.station];
-  const combo = multiplier(run.chain);
+  const combo = multiplier(run.chain) * (run.double ? 2 : 1);
   const time = Math.ceil(station.seconds - run.wave/60);
   if (hud.score !== run.score) id('score').textContent = pad(run.score, 6);
   if (hud.combo !== combo) id('combo').textContent = '×' + combo;
@@ -139,8 +140,12 @@ function updateHud() {
   if (hud.time !== time) id('timer').textContent = Math.floor(time/60) + ':' + pad(time%60,2);
   if (hud.interlude !== Boolean(run.interlude)) id('transition').hidden = !run.interlude;
   if (hud.station !== run.station) {
-    id('station-label').textContent = pad(run.station + 1, 2) + ' / ' + station.name + (ranked ? '' : ' · Practice');
-    id('incoming').textContent = station.name;
+    const nextCircuit = run.circuit > 1 && run.station === 0;
+    id('station-label').textContent = 'C' + run.circuit + ' · ' + pad(run.station + 1, 2) + ' / ' + station.name;
+    id('practice').hidden = Boolean(ranked);
+    id('dispatch-label').textContent = nextCircuit ? 'Delivery confirmed' : 'Approaching station';
+    id('incoming').textContent = nextCircuit ? circuitInfo(run).name : station.name;
+    id('dispatch-detail').textContent = nextCircuit ? 'New dispatch · Circuit ' + run.circuit : '';
     [...id('flight-route').children].forEach((item, i) => {
       if (i === run.station) item.setAttribute('aria-current','step');
       else item.removeAttribute('aria-current');
@@ -164,11 +169,12 @@ function animate(time) {
   if (previous !== null) accumulator += Math.min(time - previous, 200);
   previous = time;
   while (accumulator + 1e-8 >= 1000/60 && !run.end) {
-    const stationBefore = run.station;
+    const stationBefore = run.station, circuitBefore = run.circuit;
     const bossHealth = run.boss?.hp;
     const controls = input();
-    if (ranked) recordInput(ranked.changes, run.tick, controls);
+    ranked?.record(run.tick, controls);
     step(run, controls); accumulator -= 1000/60;
+    if (circuitBefore !== run.circuit) ranked?.advance(run);
     if (run.station !== stationBefore) { effects = []; releaseDrag(); tone(460,.25,'triangle',800); }
     soundscape(run);
     for (const event of run.events) {
@@ -178,7 +184,7 @@ function animate(time) {
       playEvent(feedback);
     }
     if (bossHealth && run.boss && run.boss.hp < bossHealth) {
-      effects.push({x:run.boss.x, y:run.boss.y+14, kind:'rock-hit', tick:run.tick});
+      effects.push({x:run.boss.targetX, y:run.boss.targetY+14, kind:'rock-hit', tick:run.tick});
     }
     for (const e of run.threats) {
       if (e.kind !== 'bolt' || e.delay || run.shield || passed.has(e)) continue;
@@ -234,7 +240,7 @@ async function launch() {
 function beginFlight(ticket) {
   cancelAnimationFrame(frame); clearInput(); closePanel();
   launchRequest = null;
-  ranked = ticket ? { ...ticket, changes: [] } : null;
+  ranked = ticket ? rankedFlight(ticket) : null;
   run = newRun(ticket?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
   id('flight-mode').textContent = ranked ? 'Ranked flight' : 'Practice flight';
   effects = [];
@@ -291,7 +297,7 @@ function pause() {
 }
 
 function pausePanel() {
-  showPanel('pause','Flight paused','<p>' + STATIONS[run.station].name + ' · Station ' + (run.station+1) +
+  showPanel('pause','Flight paused','<p>' + circuitInfo(run).name + ' · Circuit ' + run.circuit + '<br>' + STATIONS[run.station].name + ' · Station ' + (run.station+1) +
     ' of 8</p><p>' + (touchMode ? touchHelp : desktopHelp) + '</p>',
     [['Resume', fly], ['Restart', ranked ? launch : () => beginFlight(null)],
      [soundOn ? 'Mute' : 'Sound on', async () => { await switchAudio(); if (dialogKind === 'pause') pausePanel(); }],
@@ -300,7 +306,7 @@ function pausePanel() {
 
 function resultsContent(score) {
   return '<p>Final score <strong class="result-number">' + pad(score, 6) +
-    '</strong></p><p>Station ' + (run.station + 1) + ' · ' + STATIONS[run.station].name +
+    '</strong></p><p>Circuit ' + run.circuit + ' · ' + circuitInfo(run).name + '<br>Station ' + (run.station + 1) + ' · ' + STATIONS[run.station].name +
     '<br>Personal best on this device · ' + pad(record.best, 6) + '</p><p id="result-status" role="status"></p>';
 }
 
@@ -312,12 +318,9 @@ function showResults(status, retry, score = run.score) {
 }
 
 async function verifyResult(flight) {
-  const terminalTick = run.tick;
   showResults('Verifying ranked score…');
   try {
-    const result = await leaderboardRequest('finish', {
-      runId: flight.runId, token: flight.token, terminalTick, changes: flight.changes
-    });
+    const result = await flight.finish(run);
     if (ranked !== flight || mode !== 'results' || dialogKind !== 'results') return;
     if (result.status === 'qualified') showInitials(flight, result.score);
     else showResults('Verified score. Outside the global top 10.', null, result.score);
@@ -365,7 +368,7 @@ function showInitials(flight, score) {
 function finish() {
   mode = 'results'; clearInput();
   record.best = Math.max(record.best, run.score);
-  record.furthest = Math.max(record.furthest, run.station+1); record.flights++;
+  record.furthest = Math.max(record.furthest, run.circuit>1 ? STATIONS.length : run.station+1); record.flights++;
   try { localStorage.setItem(storageKey,JSON.stringify(record)); } catch { /* Results still work without persistent storage. */ }
   showRecord();
   if (ranked) verifyResult(ranked);
@@ -375,19 +378,22 @@ function finish() {
 id('launch').addEventListener('click', e => { setTouchMode(e.pointerType === 'touch' || touchDevice()); launch(); });
 id('pause').addEventListener('click',pause);
 id('scores-open').addEventListener('click', () => {
-  showPanel('scores','Global top 10','',[['Back to hangar', closePanel]]);
+  showPanel('scores','Global top 10','<p>Endless circuits · Season 2</p>',[['Back to hangar', closePanel]]);
   refreshLeaderboard();
 });
 id('route-open').addEventListener('click', () => {
-  showPanel('route','Flight route','',[['Back to hangar', closePanel]]);
+  showPanel('route','Flight route','<p>Complete eight deliveries to enter Dark Matter. Event Horizon follows, then Singularity repeats at maximum difficulty.</p>',[['Back to hangar', closePanel]]);
 });
 id('manual-open').addEventListener('click', () => {
   const duringFlight = mode === 'flying';
   if (duringFlight) stopFlight();
   showPanel('manual','Flight manual','<p><strong>Flight controls</strong><br>' + desktopHelp + ' ' + touchHelp +
     '</p><p><strong>Make the delivery</strong><br>Your skiff flies in the bottom fifth of the field. Shoot drones, catch falling letters for 250 points, and chain kills within two seconds to build your multiplier.</p>' +
-    '<p>Steer clear of black holes as they drift down the marked lane. Clip an asteroid from the side to nudge it off course.</p>' +
-    '<p>Three lives cover eight stations. Break the Sorting Engine’s seal at station 5. During a supernova, fly between the marked brackets.</p>' +
+    '<p><strong>Read the ambush</strong><br>Dodge the dotted line when a hunter charges. Shoot the gold mail carrier before its escort blocks you. Violet ships dive and armored interceptors need four hits.</p>' +
+    '<p><strong>Keep an escape lane</strong><br>Black holes pull the skiff and bend fire. Clip rocks from the side to deflect them. Leave striped storm lanes and get inside the cyan brackets for each nova. Watch for a second pulse.</p>' +
+    '<p><strong>Collect special deliveries</strong><br>Wax seals block one hit. Express delivery speeds up fire for six seconds. Registered mail doubles points for eight seconds. Spare parts restore a lost life.</p>' +
+    '<p><strong>Break the seal</strong><br>At station 5 follow the target between the arms. Time your shots to arrive when the ring turns gold.</p>' +
+    '<p><strong>Endless circuits</strong><br>Finish station 8 to get the next dispatch. Your score, lives and active power-ups carry over. Difficulty tops out on circuit 4.</p>' +
     '<p>Practice scores are saved on this device. Ranked flights compete for the global top 10.</p>',
     duringFlight ? [['Resume flight', fly]] : [['Back to hangar', closePanel],
       ['Practice', () => { setTouchMode(touchDevice()); beginFlight(null); }]]);

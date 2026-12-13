@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { newRun, STATIONS, step } from './simulation.mjs';
+import { CIRCUIT_PAUSE, newRun, STATIONS, step } from './simulation.mjs';
 
-const maxTicks = 60 * (STATIONS.reduce((sum, station) => sum + station.seconds, 0) + 2 * (STATIONS.length - 1));
+export const MAX_SEGMENT_TICKS = CIRCUIT_PAUSE + 60 * (STATIONS.reduce((sum, station) => sum + station.seconds, 0) + 2 * (STATIONS.length - 1));
 const neutral = { x: 0, y: 0, fire: false };
 
 export class LeaderboardError extends Error {
@@ -12,7 +12,7 @@ export class LeaderboardError extends Error {
 }
 
 export function replayDigest(terminalTick, changes) {
-  if (!Number.isSafeInteger(terminalTick) || terminalTick <= 0 || terminalTick > maxTicks ||
+  if (!Number.isSafeInteger(terminalTick) || terminalTick <= 0 || terminalTick > MAX_SEGMENT_TICKS ||
       !Array.isArray(changes) || changes.length > terminalTick) {
     throw new LeaderboardError(400, 'Invalid replay length.');
   }
@@ -32,19 +32,27 @@ export function replayDigest(terminalTick, changes) {
   return createHash('sha256').update(JSON.stringify([terminalTick, changes])).digest('hex');
 }
 
-export function verifyReplay(seed, terminalTick, changes) {
+// Replays are bounded to one circuit. The next starting state only comes
+// from the last verified server snapshot, never from a request payload.
+export function verifyReplay(seed, terminalTick, changes, checkpoint = null, advancing = false) {
   const run = newRun(seed);
+  if (checkpoint) Object.assign(run, checkpoint, { interlude: CIRCUIT_PAUSE });
+  const start = run.tick, circuit = run.circuit;
   let input = neutral;
   let next = 0;
-  while (run.tick < terminalTick && !run.end) {
-    if (changes[next]?.[0] === run.tick) {
+  while (run.tick - start < terminalTick && !run.end && run.circuit === circuit) {
+    if (changes[next]?.[0] === run.tick - start) {
       const [, x, y, fire] = changes[next++];
       input = { x, y, fire: fire === 1 };
     }
     step(run, input);
   }
-  if (!run.end || run.tick !== terminalTick) {
+  if (run.tick - start !== terminalTick || (advancing ? run.circuit !== circuit + 1 : !run.end)) {
     throw new LeaderboardError(400, 'This replay does not end at the recorded tick.');
+  }
+  if (advancing) {
+    const { tick, seed, circuit, score, lives, express, double, seal } = run;
+    return { tick, seed, circuit, score, lives, express, double, seal };
   }
   return { score: run.score, end: run.end };
 }

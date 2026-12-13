@@ -7,7 +7,8 @@ import { LeaderboardError, insertScore, normalizeInitials, qualifies, replayDige
 
 initializeApp();
 const db = getFirestore();
-const board = db.doc('leaderboards/top10');
+// Keep the original board intact. Only the current ruleset can write here.
+const board = db.doc('leaderboards/top10-v' + RULESET_VERSION);
 const runPeriod = 30 * 60 * 1000;
 const retention = 24 * 60 * 60 * 1000;
 const hash = token => createHash('sha256').update(token).digest('hex');
@@ -44,6 +45,7 @@ function authorize(access, snapshot) {
   if (!run || !timingSafeEqual(access.tokenHash, Buffer.from(run.tokenHash, 'hex'))) {
     throw new LeaderboardError(401, 'Invalid ranked run.');
   }
+  if (run.version !== RULESET_VERSION) throw new LeaderboardError(409, 'The scoring rules changed. Start a new ranked run.');
   return run;
 }
 
@@ -58,25 +60,42 @@ function finishResult(run, digest) {
   return { score: run.score, status: run.status };
 }
 
-async function finishRun(data) {
-  const access = runAccess(data);
-  const { terminalTick, changes } = data;
-  const digest = replayDigest(terminalTick, changes);
-  const run = authorize(access, await access.ref.get());
+function matchSegment(run, circuit, digest, advancing) {
+  const expected = run.checkpoint?.circuit ?? 1;
+  if (advancing && expected === circuit + 1 && run.checkpointDigest === digest) {
+    return { status: 'advanced', circuit: expected };
+  }
+  if (circuit !== expected) throw new LeaderboardError(409, 'Replay circuits arrived out of order.');
   if (run.status !== 'open') return finishResult(run, digest);
   checkExpiry(run);
-  if (run.version !== RULESET_VERSION) throw new LeaderboardError(409, 'The scoring rules changed. Start a new ranked run.');
-  if (terminalTick * 1000 / 60 > Date.now() - run.issuedAt.toMillis() + 1000) {
+  return null;
+}
+
+async function finishRun(data, advancing = false) {
+  const access = runAccess(data);
+  const { circuit, terminalTick, changes } = data;
+  const digest = replayDigest(terminalTick, changes);
+  const run = authorize(access, await access.ref.get());
+  const duplicate = matchSegment(run, circuit, digest, advancing);
+  if (duplicate) return duplicate;
+  const totalTicks = (run.checkpoint?.tick ?? 0) + terminalTick;
+  if (totalTicks * 1000 / 60 > Date.now() - run.issuedAt.toMillis() + 1000) {
     throw new LeaderboardError(400, 'The replay is longer than the time since launch.');
   }
-  const result = verifyReplay(run.seed, terminalTick, changes);
-
+  const result = verifyReplay(run.seed, terminalTick, changes, run.checkpoint, advancing);
   return db.runTransaction(async transaction => {
-    const [currentSnapshot, boardSnapshot] = await transaction.getAll(access.ref, board);
-    const current = authorize(access, currentSnapshot);
-    if (current.status !== 'open') return finishResult(current, digest);
-    checkExpiry(current);
-    const status = qualifies(result.score, rowsFrom(boardSnapshot)) ? 'qualified' : 'outside';
+    const current = authorize(access, await transaction.get(access.ref));
+    const response = matchSegment(current, circuit, digest, advancing);
+    if (response) return response;
+    if (advancing) {
+      const now = Date.now();
+      transaction.update(access.ref, {
+        checkpoint: result, checkpointDigest: digest,
+        expiresAt: Timestamp.fromMillis(now + runPeriod), deleteAt: Timestamp.fromMillis(now + retention)
+      });
+      return { status: 'advanced', circuit: result.circuit };
+    }
+    const status = qualifies(result.score, rowsFrom(await transaction.get(board))) ? 'qualified' : 'outside';
     transaction.update(access.ref, { ...result, digest, status });
     return { score: result.score, status };
   });
@@ -116,7 +135,7 @@ export const leaderboard = onRequest({
     if (req.method === 'GET') {
       const rows = rowsFrom(await board.get());
       res.set('Cache-Control', 'public, max-age=5, s-maxage=15');
-      return res.json({ rows });
+      return res.json({ rows, version: RULESET_VERSION });
     }
     if (req.method !== 'POST') {
       res.set('Allow', 'GET, POST');
@@ -128,6 +147,7 @@ export const leaderboard = onRequest({
     if (req.rawBody?.length > 512 * 1024) throw new LeaderboardError(413, 'Replay is too large.');
     switch (req.body.action) {
       case 'start': return res.json(await startRun(req.body));
+      case 'checkpoint': return res.json(await finishRun(req.body, true));
       case 'finish': return res.json(await finishRun(req.body));
       case 'submit': return res.json(await submitScore(req.body));
       default: throw new LeaderboardError(400, 'Unknown leaderboard action.');

@@ -44,6 +44,10 @@ export function playEvent(e) {
   switch(e.kind) {
     case 'fire': tone(710,.083,'triangle',150,e.x,.035); break;
     case 'skim': tone(1550,.09,'sine',320,e.x,.012); break;
+    case 'dispatch': tone(220,1.8,'sine',440); tone(330,1.6,'sine',660); break;
+    case 'rupture': tone(122,.8,'sawtooth',36,e.x); break;
+    case 'saved': tone(980,.37,'triangle',390,e.x); break;
+    case 'pickup': tone(550,.4,'sine',1650,e.x); tone(825,.5,'sine',1650,e.x); break;
     case 'letter': tone(660,.32,'sine',1320,e.x); tone(990,.21,'sine',1980,e.x); break;
     case 'rock-hit': tone(400,.1,'triangle',95,e.x); break;
     case 'hit': tone(188,.48,'sawtooth',32,e.x,.05); break;
@@ -62,6 +66,7 @@ export function soundscape(s) {
   for(const e of s.threats) {
     if (e.kind==='nova'&&e.delay>0&&e.delay<=e.warning&&e.delay%30===0)
       tone(440,.26,'triangle',220,e.x);
+    if (e.kind==='storm'&&e.delay===98) tone(155,.73,'triangle',320,e.x);
     if (e.kind==='well'&&e.delay===119) tone(240,1.1,'sine',42,e.x,.11);
   }
 }
